@@ -16,7 +16,7 @@ removed because the work itself is the useful record.
 | 6 | Context support and cancellation | Not started | No end-to-end cancellation plumbing through services. |
 | 7 | Structured logging | Partial | `logger/logger.go` provides leveled, prefixed text logs; no structured fields. |
 | 8 | Explicit error classification | Not started | No `errors/errors.go`; errors are wrapped ad hoc. |
-| 9 | Graceful shutdown | Complete | Signal handling, worker drain, and queued-crawl requeue in `main.go` / `services/shutdown.go`. |
+| 9 | Graceful shutdown | Complete | Bounded HTTP/worker drain; a second interrupt forces exit. Queued and interrupted crawls requeue on startup. |
 | 10 | Health and metrics endpoints | Partial | `/api/stats` exists; no dedicated `/health` or `/metrics` route. |
 | 11 | Streaming downloads | Partial | Downloads stream with `io.Copy`; thumbnail generation still decodes/re-encodes in memory. |
 | 12 | Rate limiting and circuit breakers | Not started | Retries exist, but no host-level throttling or circuit breaker. |

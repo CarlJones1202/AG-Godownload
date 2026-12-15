@@ -33,7 +33,6 @@ func GetIdentifierRegistry() *IdentifierRegistry {
 		globalRegistry.Register(NewBabepediaService())
 
 		// Future: Register other providers here
-		// globalRegistry.Register(NewTPDBService())
 		// globalRegistry.Register(NewIAFDService())
 	})
 	return globalRegistry

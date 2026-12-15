@@ -144,6 +144,20 @@ func SearchGalleryMatches(galleryName string, people []string) ([]GallerySearchR
 		results = append(results, rylskyartResults...)
 	}
 
+	zishyResults, err := searchZishy(searchQuery)
+	if err != nil {
+		logger.Warnf("Zishy search failed: %v", err)
+	} else {
+		results = append(results, zishyResults...)
+	}
+
+	euroNudesResults, err := searchEuroNudes(searchQuery)
+	if err != nil {
+		logger.Warnf("EuroNudes search failed: %v", err)
+	} else {
+		results = append(results, euroNudesResults...)
+	}
+
 	if len(results) == 0 {
 		return nil, fmt.Errorf("no matching galleries found")
 	}
@@ -181,6 +195,14 @@ func ScrapeGalleryMetadata(sourceURL string, provider string, sourceID string) (
 		return scrapeWowGirlsGallery(sourceURL, sourceID)
 	case "rylskyart":
 		return scrapeRylskyArtGallery(sourceURL, sourceID)
+	case "zishy":
+		return scrapeZishyGallery(sourceURL)
+	case "euronudes":
+		return scrapeEuroNudesGallery(sourceURL)
+	case "watch4beauty":
+		return scrapeWatch4BeautyGallery(sourceURL)
+	case "alsscan":
+		return scrapeAlsscanGallery(sourceURL)
 	default:
 		return nil, fmt.Errorf("unsupported provider: %s", provider)
 	}
@@ -2509,6 +2531,19 @@ type PersonScanResult struct {
 	UnsureGalleries  []GallerySearchResult `json:"unsure_galleries"`
 }
 
+// SupportsGalleryProvider reports whether a provider has both missing-gallery
+// search and gallery-metadata support.
+func SupportsGalleryProvider(provider string) bool {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "metart", "metartx", "playboy", "playboyplus", "sexart", "lifeerotic",
+		"eternaldesire", "mplstudios", "vivthomas", "wowgirls", "rylskyart",
+		"zishy", "euronudes", "watch4beauty", "alsscan":
+		return true
+	default:
+		return false
+	}
+}
+
 // filterResultsByModel filters search results using modelMatchesSearchTerm to ensure
 // results actually feature the requested person/alias and not partial name collisions.
 func filterResultsByModel(results []GallerySearchResult, term string, provider string) []GallerySearchResult {
@@ -2546,6 +2581,9 @@ func ScanSourceForPerson(personID uint, provider string, alias string) (*PersonS
 	}
 	if strings.EqualFold(provider, "vixen") {
 		return nil, fmt.Errorf("Vixen provides video content, not photo galleries; it cannot be used for missing-gallery scans")
+	}
+	if !SupportsGalleryProvider(provider) {
+		return nil, fmt.Errorf("unsupported provider: %s", provider)
 	}
 
 	var person models.Person
@@ -2630,6 +2668,22 @@ func ScanSourceForPerson(personID uint, provider string, alias string) (*PersonS
 	case "rylskyart":
 		for _, term := range searchTerms {
 			search(term, "RylskyArt", searchRylskyArt)
+		}
+	case "zishy":
+		for _, term := range searchTerms {
+			search(term, "Zishy", searchZishy)
+		}
+	case "euronudes":
+		for _, term := range searchTerms {
+			search(term, "EuroNudes", searchEuroNudes)
+		}
+	case "watch4beauty":
+		for _, term := range searchTerms {
+			search(term, "Watch4Beauty", searchWatch4Beauty)
+		}
+	case "alsscan":
+		for _, term := range searchTerms {
+			search(term, "Alsscan", searchAlsscan)
 		}
 	default:
 		return nil, fmt.Errorf("unsupported provider: %s", provider)

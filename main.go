@@ -16,6 +16,33 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const (
+	httpShutdownTimeout   = 5 * time.Second
+	workerShutdownTimeout = 30 * time.Second
+)
+
+type shutdownWaitResult int
+
+const (
+	shutdownCompleted shutdownWaitResult = iota
+	shutdownTimedOut
+	shutdownInterrupted
+)
+
+func waitForShutdownStep(done <-chan struct{}, interrupts <-chan os.Signal, timeout time.Duration) (shutdownWaitResult, os.Signal) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+
+	select {
+	case <-done:
+		return shutdownCompleted, nil
+	case sig := <-interrupts:
+		return shutdownInterrupted, sig
+	case <-timer.C:
+		return shutdownTimedOut, nil
+	}
+}
+
 func main() {
 	// Load Configuration
 	config.Load()
@@ -167,7 +194,7 @@ func main() {
 
 	// Provider alias routes
 	r.GET("/people/:id/provider-aliases", handlers.GetProviderAliases)
-	r.GET("/people/:id/provider-alias-suggestions", handlers.SuggestProviderAliases)
+	r.POST("/people/:id/provider-alias-import-preview", handlers.PreviewIndexxxProviderAliases)
 	r.POST("/people/:id/provider-aliases", handlers.CreateProviderAlias)
 	r.DELETE("/people/:id/provider-aliases/:aliasId", handlers.DeleteProviderAlias)
 
@@ -255,22 +282,54 @@ func main() {
 		}
 	}()
 
-	// Wait for interrupt signal
-	quit := make(chan os.Signal, 1)
+	// Wait for the first interrupt; another one will force termination.
+	quit := make(chan os.Signal, 2)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(quit)
 	sig := <-quit
 	logger.Infof("Received signal %v, shutting down gracefully...", sig)
 
-	// Step 1: Stop accepting HTTP requests.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := srv.Shutdown(ctx); err != nil {
-		logger.Errorf("HTTP server shutdown error: %v", err)
+	// Step 1: Stop accepting HTTP requests, but don't let long handlers hold up
+	// shutdown indefinitely.
+	ctx, cancel := context.WithTimeout(context.Background(), httpShutdownTimeout)
+	httpStopped := make(chan struct{})
+	var httpShutdownErr error
+	go func() {
+		httpShutdownErr = srv.Shutdown(ctx)
+		close(httpStopped)
+	}()
+	result, secondSignal := waitForShutdownStep(httpStopped, quit, httpShutdownTimeout)
+	cancel()
+	if result == shutdownInterrupted {
+		logger.Errorf("Received second signal %v; forcing immediate shutdown", secondSignal)
+		os.Exit(1)
+	}
+	if result == shutdownTimedOut {
+		logger.Errorf("HTTP server did not stop within %s; closing active connections", httpShutdownTimeout)
+		if err := srv.Close(); err != nil && err != http.ErrServerClosed {
+			logger.Errorf("HTTP server force-close error: %v", err)
+		}
+	} else if httpShutdownErr != nil {
+		logger.Errorf("HTTP server shutdown error: %v", httpShutdownErr)
 	}
 
-	// Step 2: Stop workers from starting queued sources, then wait for active
-	// crawls to finish while the database is still available.
-	services.StopWorkers()
+	// Step 2: Stop workers from starting queued sources and allow active work a
+	// bounded time to finish. Sources still marked crawling/queued are restored
+	// by RequeuePendingCrawls on the next startup.
+	workersStopped := make(chan struct{})
+	go func() {
+		services.StopWorkers()
+		close(workersStopped)
+	}()
+	result, secondSignal = waitForShutdownStep(workersStopped, quit, workerShutdownTimeout)
+	if result == shutdownInterrupted {
+		logger.Errorf("Received second signal %v; forcing immediate shutdown", secondSignal)
+		os.Exit(1)
+	}
+	if result == shutdownTimedOut {
+		logger.Errorf("Background workers did not stop within %s; forcing process exit. Crawls still queued or active will be recovered on restart.", workerShutdownTimeout)
+		os.Exit(1)
+	}
 
 	// PostgreSQL is an external service managed by start-db.ps1/stop-db.ps1.
 	// Stopping the API must not close or stop that database server.

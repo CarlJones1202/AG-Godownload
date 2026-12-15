@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"gallery_api/config"
 	"gallery_api/logger"
 	"net"
 	"net/http"
@@ -96,7 +97,7 @@ func GetHTTPClient(targetURL string) *http.Client {
 	if err != nil {
 		logger.Errorf("[VPN] WireGuard not available, falling back to direct connection: %v", err)
 		logger.Errorf("[VPN] THIS WILL LIKELY FAIL DUE TO AGE VERIFICATION!")
-		return http.DefaultClient
+		return GetConfiguredHTTPClient()
 	}
 
 	wgHTTPClientOnce.Do(func() {
@@ -111,6 +112,7 @@ func GetHTTPClient(targetURL string) *http.Client {
 				},
 				DialTLSContext: nil, // Use DialContext for TLS too
 			},
+			Timeout: config.Global.HTTPRequestTimeout,
 			// Disable automatic redirects to ensure all requests go through our custom transport
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				return http.ErrUseLastResponse

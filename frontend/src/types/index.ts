@@ -222,15 +222,14 @@ export interface ProviderAlias {
   alias: string;
 }
 
-export interface ProviderAliasSuggestion {
+export interface IndexxxAliasCandidate {
+  domain: string;
   provider: string;
   alias: string;
 }
 
-export interface TPDBPerformerAliases {
-  id: string;
-  name: string;
-  site_aliases: ProviderAliasSuggestion[];
+export interface IndexxxAliasPreviewResponse {
+  data: IndexxxAliasCandidate[];
 }
 
 export interface DownloadStatus {

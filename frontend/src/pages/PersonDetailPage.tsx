@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { people, admin, images as imagesApi } from '@/lib/api';
-import type { Image, PersonScanResponse, TagSuggestion, NotWantedGallery } from '@/types';
+import type { Image, IndexxxAliasCandidate, PersonScanResponse, TagSuggestion, NotWantedGallery } from '@/types';
 import {
   Badge,
   Button,
@@ -70,9 +70,9 @@ function ProfilePickerImage({ image }: { image: Image }) {
 }
 
 const PROVIDER_LIST = [
-  "MetArt", "MetartX", "PlayboyPlus", "Vixen",
+  "MetArt", "MetartX", "PlayboyPlus",
   "SexArt", "LifeErotic", "EternalDesire", "MPLStudios",
-  "VivThomas", "WowGirls", "RylskyArt",
+  "VivThomas", "WowGirls", "RylskyArt", "Zishy", "EuroNudes", "Watch4Beauty", "Alsscan",
 ] as const;
 
 function parsePhotos(photos?: string): string[] {
@@ -122,6 +122,10 @@ export function PersonDetailPage() {
   const [scanResults, setScanResults] = useState<PersonScanResponse | null>(null);
   const [aliasProvider, setAliasProvider] = useState('MetArt');
   const [aliasName, setAliasName] = useState('');
+  const [indexxxImportOpen, setIndexxxImportOpen] = useState(false);
+  const [indexxxImportText, setIndexxxImportText] = useState('');
+  const [indexxxCandidates, setIndexxxCandidates] = useState<IndexxxAliasCandidate[]>([]);
+  const [selectedIndexxxAliases, setSelectedIndexxxAliases] = useState<Set<string>>(new Set());
   const [stashDbOpen, setStashDbOpen] = useState(false);
   const [stashDbSearchQuery, setStashDbSearchQuery] = useState('');
   const [profilePickerOpen, setProfilePickerOpen] = useState(false);
@@ -175,7 +179,7 @@ export function PersonDetailPage() {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['person', personId] }); setAutoTagOpen(false); setAutoTagResults([]); setSelectedTags(new Set()); },
   });
 
-  const { data: aliases, refetch: refetchAliases } = useQuery({
+  const { data: aliases, refetch: refetchAliases, isLoading: aliasesLoading, isError: aliasesError } = useQuery({
     queryKey: ['person-aliases', personId],
     queryFn: () => people.getProviderAliases(personId),
   });
@@ -203,8 +207,32 @@ export function PersonDetailPage() {
     onSuccess: () => { refetchAliases(); setAliasName(''); },
   });
 
-  const tpdbAliasSuggestionsMut = useMutation({
-    mutationFn: () => people.suggestProviderAliases(personId),
+  const indexxxPreviewMut = useMutation({
+    mutationFn: (text: string) => people.previewIndexxxAliases(personId, text),
+    onSuccess: (result) => {
+      setIndexxxCandidates(result.data);
+      setSelectedIndexxxAliases(new Set());
+    },
+  });
+
+  const saveIndexxxAliasesMut = useMutation({
+    mutationFn: async (candidates: IndexxxAliasCandidate[]) => {
+      let saved = 0;
+      for (const candidate of candidates) {
+        try {
+          await people.createProviderAlias(personId, { provider: candidate.provider, alias: candidate.alias });
+          saved += 1;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Unknown error';
+          throw new Error(`Saved ${saved} of ${candidates.length} aliases before this error: ${message}`);
+        }
+      }
+      return saved;
+    },
+    onSuccess: () => {
+      refetchAliases();
+      setSelectedIndexxxAliases(new Set());
+    },
   });
 
   const deleteAliasMut = useMutation({
@@ -217,7 +245,8 @@ export function PersonDetailPage() {
   });
 
   const searchMut = useMutation({
-    mutationFn: (data: { source: string; alias?: string }) => people.scanPerson(personId, data.source, data.alias),
+    mutationFn: (data: { source: string; alias?: string }) =>
+      people.scanPerson(personId, data.source, data.alias),
     onSuccess: (result) => setScanResults(result),
   });
 
@@ -310,6 +339,12 @@ export function PersonDetailPage() {
   );
   const galleryList = person.galleries ?? [];
   const existingProviderAliases = aliases ?? [];
+  const savedProviderAliases = new Set(existingProviderAliases.map((existing) =>
+    `${existing.provider.toLowerCase()}:${existing.alias.trim().toLowerCase()}`,
+  ));
+  const selectedAliasCandidates = indexxxCandidates.filter((candidate) =>
+    selectedIndexxxAliases.has(`${candidate.provider}:${candidate.alias.trim().toLowerCase()}`),
+  );
   const linkedSourceUrls = new Set(galleryList.map((g: any) => g.source_url).filter(Boolean));
   const statChips = [
     { label: 'Galleries', value: String(stats?.galleries ?? galleryList.length) },
@@ -423,50 +458,87 @@ export function PersonDetailPage() {
         <div className="flex items-center justify-between mb-2">
           <h4 className="text-xs font-semibold text-zinc-400">Provider Aliases ({aliases?.length ?? 0})</h4>
           <Button size="sm" variant="secondary" className="h-7"
-            onClick={() => tpdbAliasSuggestionsMut.mutate()}
-            disabled={tpdbAliasSuggestionsMut.isPending}>
-            {tpdbAliasSuggestionsMut.isPending ? 'Searching TPDB...' : 'Find with TPDB'}
+            onClick={() => {
+              setIndexxxImportOpen((open) => !open);
+              indexxxPreviewMut.reset();
+              setIndexxxCandidates([]);
+              setSelectedIndexxxAliases(new Set());
+            }}>
+            {indexxxImportOpen ? 'Close Indexxx import' : 'Import from Indexxx'}
           </Button>
         </div>
-        {tpdbAliasSuggestionsMut.isError && (
-          <p role="alert" className="mb-2 text-xs text-red-400">{tpdbAliasSuggestionsMut.error.message}</p>
-        )}
-        {tpdbAliasSuggestionsMut.data && (
-          <div className="mb-3 rounded border border-zinc-800 bg-zinc-950/50 p-2">
+        {indexxxImportOpen && (
+          <div className="mb-3 rounded border border-zinc-800 bg-zinc-950/50 p-3">
             <p className="text-[10px] text-zinc-400 mb-2">
-              TPDB matches — only studios with supported gallery scanners are shown. Review each name before adding it. {tpdbAliasSuggestionsMut.data.data.length} performer match(es).
+              Open the person's Indexxx profile in your browser and copy the website/model-name rows here.
+              This is a manual copy/import; no API key or StashDB profile is needed.
+              {' '}<a href="https://www.indexxx.com/" target="_blank" rel="noreferrer" className="text-blue-300 hover:text-blue-200 underline">
+                Open Indexxx
+              </a>
             </p>
-            {tpdbAliasSuggestionsMut.data.data.length === 0 ? (
-              <p className="text-xs text-zinc-500">No TPDB performers matched this person.</p>
-            ) : (
-              <div className="space-y-2 max-h-56 overflow-y-auto">
-                {tpdbAliasSuggestionsMut.data.data.map((match) => {
-                  const suggestions = match.site_aliases.filter((suggestion) =>
-                    !existingProviderAliases.some((existing) =>
-                      existing.provider.toLowerCase() === suggestion.provider.toLowerCase() &&
-                      existing.alias.trim().toLowerCase() === suggestion.alias.toLowerCase(),
-                    ),
-                  );
-                  return (
-                    <div key={match.id} className="border-t border-zinc-800 pt-2 first:border-0 first:pt-0">
-                      <p className="text-xs text-zinc-200 mb-1">{match.name}</p>
-                      {suggestions.length > 0 ? (
-                        <div className="flex flex-wrap gap-1">
-                          {suggestions.map((suggestion) => (
-                            <button key={`${suggestion.provider}:${suggestion.alias}`} type="button"
-                              onClick={() => addAliasMut.mutate(suggestion)}
-                              disabled={addAliasMut.isPending}
-                              className="rounded border border-zinc-700 px-2 py-1 text-[10px] text-zinc-300 hover:border-blue-500 hover:text-white disabled:opacity-50">
-                              + {suggestion.provider}: {suggestion.alias}
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-[10px] text-zinc-500">No new studio aliases on this match.</p>
-                      )}
-                    </div>
-                  );
-                })}
+            <label htmlFor="indexxx-alias-rows" className="block text-[10px] text-zinc-400 mb-1">
+              Copied rows (tab-separated or “domain | model name”)
+            </label>
+            <textarea id="indexxx-alias-rows" value={indexxxImportText}
+              onChange={(event) => setIndexxxImportText(event.target.value)}
+              rows={4} maxLength={65536}
+              placeholder={'metart.com    Danna Bliss\nmetartx.com | Danna'}
+              className="w-full rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Button size="sm" className="h-7" onClick={() => indexxxPreviewMut.mutate(indexxxImportText)}
+                disabled={!indexxxImportText.trim() || indexxxPreviewMut.isPending || aliasesLoading || !aliases}>
+                {indexxxPreviewMut.isPending ? 'Parsing rows...' : 'Preview mappings'}
+              </Button>
+              {aliasesLoading && <p role="status" className="text-xs text-zinc-400">Loading saved aliases...</p>}
+              {aliasesError && (
+                <p role="alert" className="text-xs text-red-400">Could not load saved aliases; import preview is unavailable.</p>
+              )}
+              {indexxxPreviewMut.isError && (
+                <p role="alert" className="text-xs text-red-400">{indexxxPreviewMut.error.message}</p>
+              )}
+              {saveIndexxxAliasesMut.isError && (
+                <p role="alert" className="text-xs text-red-400">{saveIndexxxAliasesMut.error.message}</p>
+              )}
+              {saveIndexxxAliasesMut.isSuccess && (
+                <p role="status" className="text-xs text-emerald-400">
+                  Added {saveIndexxxAliasesMut.data} aliases. Scans have been queued.
+                </p>
+              )}
+            </div>
+            {indexxxCandidates.length > 0 && (
+              <div className="mt-3">
+                <p className="text-[10px] text-zinc-400 mb-2">
+                  Select confirmed mappings. A site must support both gallery search and metadata; unsupported sites are left out.
+                  Existing aliases cannot be added twice.
+                </p>
+                <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                  {indexxxCandidates.map((candidate) => {
+                    const key = `${candidate.provider}:${candidate.alias.trim().toLowerCase()}`;
+                    const alreadySaved = savedProviderAliases.has(key);
+                    return (
+                      <label key={key} className="flex items-center gap-2 border-t border-zinc-800 pt-1.5 first:border-0 first:pt-0">
+                        <input type="checkbox" checked={alreadySaved || selectedIndexxxAliases.has(key)}
+                          disabled={alreadySaved}
+                          onChange={(event) => setSelectedIndexxxAliases((selected) => {
+                            const next = new Set(selected);
+                            if (event.target.checked) next.add(key);
+                            else next.delete(key);
+                            return next;
+                          })}
+                          className="accent-blue-500" />
+                        <Badge variant="info">{PROVIDER_LIST.find((provider) => provider.toLowerCase() === candidate.provider) ?? candidate.provider}</Badge>
+                        <span className="text-[10px] text-zinc-500">{candidate.domain}</span>
+                        <span className="text-xs text-zinc-200">{candidate.alias}</span>
+                        {alreadySaved && <span className="text-[10px] text-zinc-500">Already saved</span>}
+                      </label>
+                    );
+                  })}
+                </div>
+                <Button size="sm" className="h-7 mt-2"
+                  onClick={() => saveIndexxxAliasesMut.mutate(selectedAliasCandidates)}
+                  disabled={selectedAliasCandidates.length === 0 || saveIndexxxAliasesMut.isPending}>
+                  {saveIndexxxAliasesMut.isPending ? 'Saving aliases...' : `Save ${selectedAliasCandidates.length} selected`}
+                </Button>
               </div>
             )}
           </div>

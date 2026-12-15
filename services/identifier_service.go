@@ -2,7 +2,7 @@ package services
 
 // IdentifierProvider defines the interface for person identifier sources
 type IdentifierProvider interface {
-	// GetName returns the provider name (e.g., "stashdb", "tpdb")
+	// GetName returns the provider name (e.g., "stashdb", "freeones")
 	GetName() string
 
 	// Search searches for people by name

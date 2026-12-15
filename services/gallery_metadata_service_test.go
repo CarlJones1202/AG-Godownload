@@ -133,6 +133,24 @@ func TestScanSourceForPersonRejectsVixenGalleryScan(t *testing.T) {
 	}
 }
 
+func TestSupportsGalleryProviderRequiresSupportedSearchAndMetadataProvider(t *testing.T) {
+	for _, provider := range []string{
+		"MetArt", "MetartX", "PlayboyPlus", "SexArt", "LifeErotic",
+		"EternalDesire", "MPLStudios", "VivThomas", "WowGirls", "RylskyArt",
+		"Zishy", "EuroNudes", "Watch4Beauty", "Alsscan",
+	} {
+		if !SupportsGalleryProvider(provider) {
+			t.Errorf("SupportsGalleryProvider(%q) = false, want true", provider)
+		}
+	}
+
+	for _, provider := range []string{"Vixen", "FemJoy", "unknown"} {
+		if SupportsGalleryProvider(provider) {
+			t.Errorf("SupportsGalleryProvider(%q) = true, want false", provider)
+		}
+	}
+}
+
 func TestPlayboyPlusActorFacetParams(t *testing.T) {
 	params, err := playboyPlusActorFacetParams(122245)
 	if err != nil {

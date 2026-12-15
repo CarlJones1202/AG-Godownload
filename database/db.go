@@ -337,4 +337,39 @@ func MigrateData() {
 		return
 	}
 	logger.Info("Data migration (images -> image_galleries) completed")
+
+	rowsAffected, err := backfillImageCreatedAtFromLatestGallery(DB)
+	if err != nil {
+		logger.Warn("Image created_at backfill failed:", err)
+		return
+	}
+	if rowsAffected > 0 {
+		logger.Infof("Image created_at backfill completed: %d rows set from latest linked gallery date", rowsAffected)
+	}
+}
+
+func backfillImageCreatedAtFromLatestGallery(db *gorm.DB) (int64, error) {
+	result := db.Exec(`
+		UPDATE images
+		SET created_at = (
+			SELECT MAX(galleries.created_at)
+			FROM image_galleries
+			JOIN galleries ON galleries.id = image_galleries.gallery_id
+			WHERE image_galleries.image_id = images.id
+			  AND galleries.deleted_at IS NULL
+		)
+		WHERE (created_at IS NULL OR created_at <= '0001-01-01 00:00:00+00:00')
+		  AND EXISTS (
+			SELECT 1
+			FROM image_galleries
+			JOIN galleries ON galleries.id = image_galleries.gallery_id
+			WHERE image_galleries.image_id = images.id
+			  AND galleries.deleted_at IS NULL
+			  AND galleries.created_at IS NOT NULL
+		)
+	`)
+	if result.Error != nil {
+		return 0, result.Error
+	}
+	return result.RowsAffected, nil
 }

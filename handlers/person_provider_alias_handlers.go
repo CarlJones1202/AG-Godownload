@@ -86,6 +86,10 @@ func CreateProviderAlias(c *gin.Context) {
 		}
 		provider = "playboyplus"
 	}
+	if !services.SupportsGalleryProvider(provider) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "provider aliases require gallery search and metadata support"})
+		return
+	}
 
 	alias := models.PersonProviderAlias{
 		PersonID: person.ID,

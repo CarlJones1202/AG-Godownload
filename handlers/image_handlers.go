@@ -247,7 +247,7 @@ func GetImages(c *gin.Context) {
 
 	switch sortBy {
 	case "newest":
-		query = query.Order("created_at DESC, id DESC")
+		query = query.Order("CASE WHEN created_at IS NULL OR created_at <= '0001-01-01 00:00:00+00:00' THEN 1 ELSE 0 END ASC, created_at DESC NULLS LAST, id DESC")
 	case "oldest":
 		query = query.Order("created_at ASC, id ASC")
 	case "largest":
@@ -263,7 +263,7 @@ func GetImages(c *gin.Context) {
 	case "shuffle":
 		query = query.Order(seededOrder)
 	default:
-		query = query.Order("created_at DESC, id DESC")
+		query = query.Order("CASE WHEN created_at IS NULL OR created_at <= '0001-01-01 00:00:00+00:00' THEN 1 ELSE 0 END ASC, created_at DESC NULLS LAST, id DESC")
 	}
 
 	var images []models.Image

@@ -47,11 +47,13 @@ server restart.
 
 ### Graceful shutdown and crawl recovery
 
-Stop the server with Ctrl+C (or send SIGTERM). Shutdown stops workers from
-starting queued sources and waits for each active source crawl to finish before
-exiting. Sources that were still queued are re-queued automatically when the
-server starts again. The wait can last as long as the current source takes; keep
-PostgreSQL running until the server reports that shutdown is complete.
+Stop the server with Ctrl+C (or send SIGTERM). The first signal allows up to
+5 seconds for HTTP requests and 30 seconds for background workers to finish.
+If work is still active, the process exits rather than waiting indefinitely;
+send Ctrl+C a second time to force it to exit immediately. Any sources still
+queued or crawling are re-queued automatically when the server starts again.
+An interrupted download may need to be retried. Keep PostgreSQL running until
+the server exits.
 PostgreSQL is a separate process: API shutdown does not start or stop it.
 The database startup scripts launch PostgreSQL without sharing the API console,
 so Ctrl+C for the server is not propagated to PostgreSQL.
@@ -81,15 +83,21 @@ sequentially; galleries without an HTTP(S) source are skipped, and a failure
 for one gallery does not stop the rest. If a live request fails, its queued
 status remains persisted for the next server startup.
 
-### ThePornDB provider aliases
+### Provider alias discovery
 
-Set `TPDB_API_KEY` in the server process environment or local `.env`, then
-restart the server. Prefer the process environment and do not commit the key.
-The key stays on the server and is not sent to the browser. The `.env.example`
-file lists the required setting.
-
-On a person's page, select **Find with TPDB** in the Provider Aliases section.
-Review the matched performers and add each studio-specific name individually.
+On a person's page, use **Import from Indexxx** and paste the website/model-name
+rows copied from their Indexxx profile. The app maps supported studio domains
+to providers, previews the mappings, and saves only the rows you select.
+Aliases are accepted only for providers with both missing-gallery search and
+gallery-metadata support, including Zishy, EuroNudes, Watch4Beauty, and Alsscan.
+Watch4Beauty exposes model and gallery metadata publicly, but locks the actual
+gallery media to members; the app does not fetch its disallowed API or media
+paths. EuroNudes currently exposes limited metadata, with no confirmed per-set
+release date. Alsscan uses its public metadata API (not its robots-disallowed
+`/search/` route); the app does not fetch gallery media.
+Indexxx is opened and copied manually in your browser; the app does not fetch
+Indexxx pages. No StashDB profile or external API key is required. Unsupported
+studio domains are not imported.
 
 ## Log Levels
 
