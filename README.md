@@ -20,8 +20,9 @@ A Go-based image gallery API with automatic crawling and image ripping capabilit
    ```
    *Note: This script uses `winget` to install system dependencies, downloads PostgreSQL
    and the SigLIP embedding model, and writes a local `.env`. `init.ps1` is interactive and
-   may need an Administrator PowerShell session. `.env`, WireGuard configs, and cookie
-   exports are local-only secrets and are not tracked by Git.*
+   may need an Administrator PowerShell session. It ensures Go is available on the current
+   session and user PATH. `.env`, WireGuard configs, and cookie exports are local-only
+   secrets and are not tracked by Git.*
 
 ## Running the Application
 

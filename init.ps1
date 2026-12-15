@@ -15,6 +15,21 @@ function Write-Warning-Host($message) {
     Write-Host "[WARNING] $message" -ForegroundColor Yellow
 }
 
+function Test-PathEntry {
+    param(
+        [string]$PathValue,
+        [string]$Entry
+    )
+
+    $normalizedEntry = $Entry.Trim().TrimEnd('\')
+    foreach ($pathEntry in ($PathValue -split ';')) {
+        if ($pathEntry.Trim().TrimEnd('\') -ieq $normalizedEntry) {
+            return $true
+        }
+    }
+    return $false
+}
+
 # 1. Check for Admin Privileges
 Write-Step "Checking for administrative privileges..."
 $currentPrincipal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -66,15 +81,42 @@ if ($missingWingetPackages.Count -gt 0) {
 
     $wingetArgs = @("install", "--silent", "--accept-package-agreements", "--accept-source-agreements", "--source", "winget")
     foreach ($packageId in $missingWingetPackages) {
-        $wingetArgs += @("--id", $packageId)
+        Write-Host "Installing $packageId..."
+        & winget @wingetArgs --id $packageId
+        $wingetExitCode = $LASTEXITCODE
+        if ($wingetExitCode -ne 0) {
+            Write-Warning-Host "winget failed to install $packageId (exit code $wingetExitCode)."
+        }
     }
-    & winget @wingetArgs
-    Write-Host "winget finished (exit code $LASTEXITCODE)."
 
     $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" +
         [System.Environment]::GetEnvironmentVariable("Path","User")
 } else {
     Write-Success "All required system packages are already installed."
+}
+
+$goCommand = Get-Command "go" -ErrorAction SilentlyContinue
+$goBin = if ($goCommand -and $goCommand.Source) {
+    Split-Path -Parent $goCommand.Source
+} else {
+    Join-Path $env:ProgramFiles "Go\bin"
+}
+if (Test-Path (Join-Path $goBin "go.exe")) {
+    if (-not (Test-PathEntry $env:Path $goBin)) {
+        $env:Path = "$goBin;$env:Path"
+    }
+
+    $machinePath = [System.Environment]::GetEnvironmentVariable("Path", "Machine")
+    $userPath = [System.Environment]::GetEnvironmentVariable("Path", "User")
+    if (-not (Test-PathEntry "$machinePath;$userPath" $goBin)) {
+        $updatedUserPath = if ([string]::IsNullOrWhiteSpace($userPath)) {
+            $goBin
+        } else {
+            "$($userPath.TrimEnd(';'));$goBin"
+        }
+        [System.Environment]::SetEnvironmentVariable("Path", $updatedUserPath, "User")
+        Write-Success "Added Go to the user PATH."
+    }
 }
 
 if (Get-Command "ffmpeg" -ErrorAction SilentlyContinue) {
@@ -93,7 +135,10 @@ if (Get-Command "yt-dlp" -ErrorAction SilentlyContinue) {
 if (Get-Command "go" -ErrorAction SilentlyContinue) {
     Write-Success "Go is ready ($(go version))."
 } elseif ($missingWingetPackages -contains "GoLang.Go") {
-    Write-Warning-Host "Go was installed but 'go' command is not in the current session path."
+    Write-Warning-Host "Go could not be found on PATH after the installation attempt."
+    throw "Go is required for backend setup but was not found. Confirm the Go installation and rerun this script."
+} else {
+    throw "Go is required for backend setup but was not found on PATH."
 }
 
 if (Get-Command "node" -ErrorAction SilentlyContinue) {
