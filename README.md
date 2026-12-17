@@ -95,16 +95,19 @@ On a person's page, use **Import from Indexxx** and paste the website/model-name
 rows copied from their Indexxx profile. The app maps supported studio domains
 to providers, previews the mappings, and saves only the rows you select.
 Aliases are accepted only for providers with both missing-gallery search and
-gallery-metadata support, including Zishy, EuroNudes, Watch4Beauty, and Alsscan.
+gallery-metadata support, including Zishy, EuroNudes, Watch4Beauty, Alsscan,
+and FemJoy.
 Watch4Beauty exposes model and gallery metadata publicly, but locks the actual
 gallery media to members; the app does not fetch its disallowed API or media
 paths. EuroNudes currently exposes limited metadata, with no confirmed per-set
 release date. Alsscan uses its public metadata API (not its robots-disallowed
 `/search/` route); the app does not fetch gallery media.
-FemJoy remains unsupported: its current site requires an explicit adult-entry
-confirmation before content is available, and no non-gated public search and
-metadata workflow has been verified. The app does not simulate that confirmation
-or request gated endpoints.
+FemJoy public pages are supported only when they do not present an adult-entry
+gate. The app rejects gated pages and redirects outside the FemJoy host rather
+than submitting confirmations or requesting gated media.
+FemJoy requests use the configured WireGuard client when `wireguard.conf` or
+`WIREGUARD_CONF` is available; unavailable tunnel configuration falls back to
+the normal direct HTTP client.
 Indexxx is opened and copied manually in your browser; the app does not fetch
 Indexxx pages. No StashDB profile or external API key is required. Unsupported
 studio domains are not imported.

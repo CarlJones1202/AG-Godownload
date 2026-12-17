@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -158,6 +159,13 @@ func SearchGalleryMatches(galleryName string, people []string) ([]GallerySearchR
 		results = append(results, euroNudesResults...)
 	}
 
+	femjoyResults, err := searchFemjoy(searchQuery)
+	if err != nil {
+		logger.Warnf("FemJoy search failed: %v", err)
+	} else {
+		results = append(results, femjoyResults...)
+	}
+
 	if len(results) == 0 {
 		return nil, fmt.Errorf("no matching galleries found")
 	}
@@ -203,6 +211,8 @@ func ScrapeGalleryMetadata(sourceURL string, provider string, sourceID string) (
 		return scrapeWatch4BeautyGallery(sourceURL)
 	case "alsscan":
 		return scrapeAlsscanGallery(sourceURL)
+	case "femjoy":
+		return scrapeFemjoyGallery(sourceURL)
 	default:
 		return nil, fmt.Errorf("unsupported provider: %s", provider)
 	}
@@ -2531,13 +2541,281 @@ type PersonScanResult struct {
 	UnsureGalleries  []GallerySearchResult `json:"unsure_galleries"`
 }
 
+const (
+	femjoyBaseURL = "https://www.femjoy.com"
+	femjoyMaxPage = 2 * 1024 * 1024
+)
+
+var femjoyGalleryURLPattern = regexp.MustCompile(`(?i)/(?:gal|galleries)/([0-9A-Za-z-]+)`)
+var femjoyModelURLPattern = regexp.MustCompile(`(?i)/models?/([0-9A-Za-z-]+)`)
+var femjoyISODatePattern = regexp.MustCompile(`\d{4}-\d{2}-\d{2}`)
+
+func isFemjoyURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "https" {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	return host == "femjoy.com" || host == "www.femjoy.com"
+}
+
+func normalizeFemjoySlug(name string) string {
+	name = strings.TrimSpace(name)
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' {
+			return r
+		}
+		return '-'
+	}, name)
+	name = regexp.MustCompile(`-{2,}`).ReplaceAllString(strings.ToLower(name), "-")
+	return strings.Trim(strings.ToLower(name), "-")
+}
+
+func femjoyGateDetected(doc *goquery.Document) bool {
+	text := strings.ToLower(strings.TrimSpace(doc.Text()))
+	if text == "" {
+		return false
+	}
+	for _, marker := range []string{
+		"i am 18 or older",
+		"i am of legal age",
+		"enter femjoy",
+		"adult entry",
+		"confirm age",
+	} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func fetchFemjoyDocument(targetURL string) (*goquery.Document, error) {
+	if !isFemjoyURL(targetURL) {
+		return nil, fmt.Errorf("FemJoy URL must use HTTPS and stay on femjoy.com")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, targetURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; AG-Godownload/1.0)")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml")
+
+	client := GetHTTPClient(targetURL)
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("FemJoy returned HTTP status %d", resp.StatusCode)
+	}
+	if resp.Request != nil && !isFemjoyURL(resp.Request.URL.String()) {
+		return nil, fmt.Errorf("FemJoy redirected outside the allowed host")
+	}
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, femjoyMaxPage+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > femjoyMaxPage {
+		return nil, fmt.Errorf("FemJoy response exceeds the %d-byte limit", femjoyMaxPage)
+	}
+	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	if femjoyGateDetected(doc) {
+		return nil, fmt.Errorf("FemJoy public page is age-gated; no gated content was requested")
+	}
+	return doc, nil
+}
+
+func femjoyAbsoluteURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if strings.HasPrefix(raw, "//") {
+		raw = "https:" + raw
+	}
+	if strings.HasPrefix(raw, "https://") {
+		if isFemjoyURL(raw) {
+			return raw
+		}
+		return ""
+	}
+	if !strings.HasPrefix(raw, "/") {
+		return ""
+	}
+	out := femjoyBaseURL + raw
+	if isFemjoyURL(out) {
+		return out
+	}
+	return ""
+}
+
+func cleanFemjoyTitle(title string) string {
+	title = strings.TrimSpace(title)
+	title = regexp.MustCompile(`(?i)\s*[-|]\s*FemJoy\s*$`).ReplaceAllString(title, "")
+	return strings.TrimSpace(title)
+}
+
+func parseFemjoyGalleryDocument(doc *goquery.Document, pageURL string) GalleryMetadata {
+	title := strings.TrimSpace(doc.Find("meta[property='og:title']").AttrOr("content", ""))
+	if title == "" {
+		title = strings.TrimSpace(doc.Find("h1").First().Text())
+	}
+	title = cleanFemjoyTitle(title)
+
+	description := strings.TrimSpace(doc.Find("meta[property='og:description']").AttrOr("content", ""))
+	if description == "" {
+		description = strings.TrimSpace(doc.Find("meta[name='description']").AttrOr("content", ""))
+	}
+	thumbnail := strings.TrimSpace(doc.Find("meta[property='og:image']").AttrOr("content", ""))
+	if thumbnail != "" && strings.HasPrefix(thumbnail, "/") {
+		thumbnail = femjoyBaseURL + thumbnail
+	}
+
+	releaseDate := ""
+	if value, ok := doc.Find("meta[itemprop='datePublished']").Attr("content"); ok {
+		releaseDate = strings.TrimSpace(value)
+	}
+	if releaseDate == "" {
+		releaseDate = strings.TrimSpace(doc.Find("time[datetime]").First().AttrOr("datetime", ""))
+	}
+	if releaseDate == "" {
+		releaseDate = femjoyISODatePattern.FindString(doc.Text())
+	}
+
+	var parsedDate time.Time
+	if releaseDate != "" {
+		for _, layout := range []string{time.RFC3339, "2006-01-02", "January 2, 2006", "Jan 2, 2006"} {
+			if t, err := time.Parse(layout, releaseDate); err == nil {
+				parsedDate = t
+				break
+			}
+		}
+	}
+
+	return GalleryMetadata{
+		Provider:     "FemJoy",
+		Description:  description,
+		ReleaseDate:  parsedDate,
+		SourceURL:    pageURL,
+		ThumbnailURL: thumbnail,
+	}
+}
+
+func scrapeFemjoyGallery(sourceURL string) (*GalleryMetadata, error) {
+	if !isFemjoyURL(sourceURL) {
+		return nil, fmt.Errorf("invalid FemJoy gallery URL")
+	}
+	doc, err := fetchFemjoyDocument(sourceURL)
+	if err != nil {
+		return nil, err
+	}
+	metadata := parseFemjoyGalleryDocument(doc, sourceURL)
+	if strings.TrimSpace(metadata.Description) == "" && strings.TrimSpace(doc.Find("h1").First().Text()) == "" {
+		return nil, fmt.Errorf("FemJoy gallery page did not contain supported metadata")
+	}
+	return &metadata, nil
+}
+
+func searchFemjoy(query string) ([]GallerySearchResult, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, fmt.Errorf("FemJoy search query is empty")
+	}
+	if isFemjoyURL(query) && femjoyGalleryURLPattern.MatchString(query) {
+		doc, err := fetchFemjoyDocument(query)
+		if err != nil {
+			return nil, err
+		}
+		metadata := parseFemjoyGalleryDocument(doc, query)
+		title := strings.TrimSpace(doc.Find("h1").First().Text())
+		title = cleanFemjoyTitle(title)
+		if title == "" {
+			title = strings.TrimSpace(doc.Find("meta[property='og:title']").AttrOr("content", ""))
+		}
+		return []GallerySearchResult{{
+			Provider: "FemJoy", Title: title, URL: query,
+			Thumbnail: metadata.ThumbnailURL, ThumbnailURL: metadata.ThumbnailURL,
+			ReleaseDate: metadata.ReleaseDate.Format("2006-01-02"),
+		}}, nil
+	}
+
+	slug := normalizeFemjoySlug(query)
+	if slug == "" {
+		return nil, fmt.Errorf("invalid FemJoy model name")
+	}
+	var doc *goquery.Document
+	var modelURL string
+	var lastErr error
+	for _, candidate := range []string{
+		femjoyBaseURL + "/models/" + slug + "/",
+		femjoyBaseURL + "/model/" + slug + "/",
+		femjoyBaseURL + "/models/" + slug,
+		femjoyBaseURL + "/model/" + slug,
+	} {
+		doc, lastErr = fetchFemjoyDocument(candidate)
+		if lastErr == nil {
+			modelURL = candidate
+			break
+		}
+	}
+	if doc == nil {
+		return nil, fmt.Errorf("FemJoy model page not found: %w", lastErr)
+	}
+
+	results := make([]GallerySearchResult, 0)
+	seen := make(map[string]bool)
+	doc.Find("a[href]").Each(func(_ int, selection *goquery.Selection) {
+		href, ok := selection.Attr("href")
+		if !ok || !femjoyGalleryURLPattern.MatchString(href) {
+			return
+		}
+		galleryURL := femjoyAbsoluteURL(href)
+		if galleryURL == "" || seen[galleryURL] {
+			return
+		}
+		seen[galleryURL] = true
+		title := strings.TrimSpace(selection.Text())
+		if title == "" {
+			title = strings.TrimSpace(selection.AttrOr("title", ""))
+		}
+		sourceID := ""
+		if match := femjoyGalleryURLPattern.FindStringSubmatch(galleryURL); len(match) > 1 {
+			sourceID = match[1]
+		}
+		results = append(results, GallerySearchResult{
+			Provider: "FemJoy", Title: title, URL: galleryURL,
+			SourceID: sourceID,
+			Models:   []string{titleFromAlias(query)},
+		})
+	})
+	if len(results) == 0 {
+		return nil, fmt.Errorf("FemJoy model page %s contains no public gallery links", modelURL)
+	}
+	return results, nil
+}
+
+func titleFromAlias(alias string) string {
+	words := strings.Fields(alias)
+	for i := range words {
+		words[i] = strings.ToUpper(words[i][:1]) + strings.ToLower(words[i][1:])
+	}
+	return strings.Join(words, " ")
+}
+
 // SupportsGalleryProvider reports whether a provider has both missing-gallery
 // search and gallery-metadata support.
 func SupportsGalleryProvider(provider string) bool {
 	switch strings.ToLower(strings.TrimSpace(provider)) {
 	case "metart", "metartx", "playboy", "playboyplus", "sexart", "lifeerotic",
 		"eternaldesire", "mplstudios", "vivthomas", "wowgirls", "rylskyart",
-		"zishy", "euronudes", "watch4beauty", "alsscan":
+		"zishy", "euronudes", "watch4beauty", "alsscan", "femjoy":
 		return true
 	default:
 		return false
@@ -2684,6 +2962,10 @@ func ScanSourceForPerson(personID uint, provider string, alias string) (*PersonS
 	case "alsscan":
 		for _, term := range searchTerms {
 			search(term, "Alsscan", searchAlsscan)
+		}
+	case "femjoy":
+		for _, term := range searchTerms {
+			search(term, "FemJoy", searchFemjoy)
 		}
 	default:
 		return nil, fmt.Errorf("unsupported provider: %s", provider)

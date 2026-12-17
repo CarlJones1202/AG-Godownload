@@ -31,7 +31,7 @@ import { cn, vipergirlsSearchQuery } from '@/lib/utils';
 const PROVIDER_OPTIONS = [
   "MetArt", "MetartX", "PlayboyPlus", "Vixen",
   "SexArt", "LifeErotic", "EternalDesire", "MPLStudios",
-  "VivThomas", "WowGirls", "RylskyArt",
+  "VivThomas", "WowGirls", "RylskyArt", "Zishy", "EuroNudes", "Watch4Beauty", "Alsscan", "FemJoy",
 ];
 
 type Tab = 'overview' | 'attention' | 'downloads' | 'admin';

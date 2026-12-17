@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/PuerkitoBio/goquery"
 )
 
 func TestParsePlayboyPlusAlgoliaConfig(t *testing.T) {
@@ -137,17 +140,60 @@ func TestSupportsGalleryProviderRequiresSupportedSearchAndMetadataProvider(t *te
 	for _, provider := range []string{
 		"MetArt", "MetartX", "PlayboyPlus", "SexArt", "LifeErotic",
 		"EternalDesire", "MPLStudios", "VivThomas", "WowGirls", "RylskyArt",
-		"Zishy", "EuroNudes", "Watch4Beauty", "Alsscan",
+		"Zishy", "EuroNudes", "Watch4Beauty", "Alsscan", "FemJoy",
 	} {
 		if !SupportsGalleryProvider(provider) {
 			t.Errorf("SupportsGalleryProvider(%q) = false, want true", provider)
 		}
 	}
 
-	for _, provider := range []string{"Vixen", "FemJoy", "unknown"} {
+	for _, provider := range []string{"Vixen", "unknown"} {
 		if SupportsGalleryProvider(provider) {
 			t.Errorf("SupportsGalleryProvider(%q) = true, want false", provider)
 		}
+	}
+}
+
+func TestParseFemjoyGalleryDocument(t *testing.T) {
+	html := `<html><head>
+		<meta property="og:title" content="Alice in Summer - FemJoy">
+		<meta property="og:description" content="A synthetic gallery description">
+		<meta property="og:image" content="/content/thumb.jpg">
+		<meta itemprop="datePublished" content="2024-06-12">
+	</head><body><h1>Alice in Summer</h1></body></html>`
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
+	if err != nil {
+		t.Fatalf("failed to parse synthetic FemJoy HTML: %v", err)
+	}
+	metadata := parseFemjoyGalleryDocument(doc, "https://www.femjoy.com/gal/123/summer")
+	if metadata.Description != "A synthetic gallery description" {
+		t.Fatalf("unexpected description: %q", metadata.Description)
+	}
+	if metadata.ThumbnailURL != "https://www.femjoy.com/content/thumb.jpg" {
+		t.Fatalf("unexpected thumbnail: %q", metadata.ThumbnailURL)
+	}
+	if metadata.ReleaseDate.Format("2006-01-02") != "2024-06-12" {
+		t.Fatalf("unexpected release date: %s", metadata.ReleaseDate)
+	}
+}
+
+func TestFemjoyGateAndHostGuards(t *testing.T) {
+	for _, raw := range []string{
+		"http://www.femjoy.com/gal/123/test",
+		"https://example.com/gal/123/test",
+	} {
+		if isFemjoyURL(raw) {
+			t.Errorf("isFemjoyURL(%q) = true, want false", raw)
+		}
+	}
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(
+		"<html><body><h1>Adult Entry</h1><p>I am of legal age</p></body></html>",
+	))
+	if err != nil {
+		t.Fatalf("failed to parse synthetic gate: %v", err)
+	}
+	if !femjoyGateDetected(doc) {
+		t.Fatal("FemJoy age gate was not detected")
 	}
 }
 

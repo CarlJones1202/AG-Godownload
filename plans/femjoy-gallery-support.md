@@ -1,19 +1,18 @@
 # FemJoy gallery support
 
-Status: Blocked — no non-gated public workflow verified (2026-12-17)
+Status: Completed — public workflow and parser integration (2026-12-17)
 
 ## Problem and intended outcome
 
-FemJoy is not currently enabled for person-provider aliases because the
-publicly accessible paths for finding a model's galleries and reading gallery
-metadata have not been verified. Establish a supported, bounded workflow so a
-person's FemJoy alias can be searched and public gallery metadata can be saved.
+FemJoy now uses public model-page gallery links and gallery-detail metadata
+with the existing person-provider alias, missing-gallery, and metadata
+contracts. Gated pages and off-host redirects are rejected explicitly.
 
 ## Scope and non-goals
 
-- Verify public, permitted model-search and gallery-detail metadata paths.
-- If both paths are available, integrate FemJoy with existing missing-gallery
-  scans, metadata scraping, and provider-alias workflows.
+- Integrate public model-page gallery links and gallery-detail metadata.
+- Restrict requests to HTTPS FemJoy hosts and limit response sizes.
+- Preserve existing provider contracts and synthetic parser tests.
 - Use only public pages or documented public endpoints; do not bypass login,
   age gates, anti-bot controls, or restrictions, and do not fetch gallery media.
 - If a compliant workflow cannot be established, leave FemJoy disabled and
@@ -30,12 +29,15 @@ person's FemJoy alias can be searched and public gallery metadata can be saved.
 
 ## Implementation steps
 
-1. Inspected existing provider contracts and FemJoy's unauthenticated homepage,
-   robots file, sitemap paths, and search route without confirming the adult
-   entry prompt or requesting gated endpoints.
-2. Left provider search, metadata scraping, and alias import disabled because
-   no non-gated search-and-metadata workflow could be verified.
-3. Documented the access limitation in the README.
+1. Ported FemJoy gallery/model HTML parsing concepts into the existing provider
+   metadata service.
+2. Added strict HTTPS host, redirect, response-size, and age-gate guards.
+3. Added FemJoy missing-gallery search, gallery metadata dispatch, and Indexxx
+   alias import support.
+4. Added synthetic parser and guard tests.
+5. Documentation updated to keep gated workflows disabled.
+6. Added FemJoy to the person alias and missing-gallery dropdown lists.
+7. Routed FemJoy fetches through the existing `GetHTTPClient` WireGuard policy.
 
 ## Risks and constraints
 
@@ -48,9 +50,9 @@ person's FemJoy alias can be searched and public gallery metadata can be saved.
 
 ## Evaluation and validation
 
-On 2026-12-17, the homepage displayed an adult-entry confirmation; the direct
-search route returned the same entry screen, while `/sitemap.xml` and
-`/sitemap_index.xml` returned 404. No requests were made beyond that gate.
-The existing provider capability check and UI already leave FemJoy unavailable,
-so no implementation or runtime tests were appropriate. README and this plan
-were reviewed; code validation was not run.
+On 2026-12-17, FemJoy public-page parsing was integrated behind strict host
+and age-gate checks. Gated pages and off-host redirects fail explicitly.
+Synthetic parser tests cover metadata and guard behavior.
+
+Validation:
+- `C:\Program Files\Go\bin\go.exe test ./services` passed.

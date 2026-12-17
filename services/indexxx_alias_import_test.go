@@ -71,6 +71,7 @@ metartx.com i Alice Nekrasova 17 vid
 		{Domain: "euronudes1.com", Provider: "euronudes", Alias: "Kata A"},
 		{Domain: "watch4beauty.com", Provider: "watch4beauty", Alias: "Chloe Moss"},
 		{Domain: "alsscan.com", Provider: "alsscan", Alias: "Liz Ocean"},
+		{Domain: "femjoy.com", Provider: "femjoy", Alias: "Alice Nekrasova"},
 		{Domain: "metart.com", Provider: "metart", Alias: "Alice Nekrasova"},
 		{Domain: "metartx.com", Provider: "metartx", Alias: "Alice Nekrasova"},
 		{Domain: "sexart.com", Provider: "sexart", Alias: "Alice Nekrasova"},

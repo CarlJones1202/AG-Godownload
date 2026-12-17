@@ -72,7 +72,7 @@ function ProfilePickerImage({ image }: { image: Image }) {
 const PROVIDER_LIST = [
   "MetArt", "MetartX", "PlayboyPlus",
   "SexArt", "LifeErotic", "EternalDesire", "MPLStudios",
-  "VivThomas", "WowGirls", "RylskyArt", "Zishy", "EuroNudes", "Watch4Beauty", "Alsscan",
+  "VivThomas", "WowGirls", "RylskyArt", "Zishy", "EuroNudes", "Watch4Beauty", "Alsscan", "FemJoy",
 ] as const;
 
 function parsePhotos(photos?: string): string[] {

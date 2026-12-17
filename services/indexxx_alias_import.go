@@ -28,6 +28,7 @@ var indexxxProviderDomains = map[string]string{
 	"euronudes1.com":    "euronudes",
 	"watch4beauty.com":  "watch4beauty",
 	"alsscan.com":       "alsscan",
+	"femjoy.com":        "femjoy",
 }
 
 // ParseIndexxxAliasRows parses copied Indexxx website/model rows. Supported

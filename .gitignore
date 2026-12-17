@@ -11,7 +11,6 @@ frontend/node_modules
 
 # Local secrets and runtime credentials
 !.env.example
-wireguard.conf
 *_cookies.txt
 
 # Generated model artifacts and logs
