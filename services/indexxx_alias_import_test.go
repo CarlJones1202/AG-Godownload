@@ -2,8 +2,57 @@ package services
 
 import (
 	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/PuerkitoBio/goquery"
 )
+
+func TestIsIndexxxURLRequiresHTTPSAndAllowedHost(t *testing.T) {
+	for _, input := range []string{
+		"https://www.indexxx.com/m/angel-constance",
+		"https://indexxx.com/m/angel-constance",
+	} {
+		if !IsIndexxxURL(input) {
+			t.Errorf("IsIndexxxURL(%q) = false, want true", input)
+		}
+	}
+	for _, input := range []string{
+		"http://www.indexxx.com/m/angel-constance",
+		"https://evil.example/indexxx.com",
+		"https://www.indexxx.com.evil.example/m/angel",
+	} {
+		if IsIndexxxURL(input) {
+			t.Errorf("IsIndexxxURL(%q) = true, want false", input)
+		}
+	}
+}
+
+func TestParseIndexxxModelDocumentExtractsSupportedAliases(t *testing.T) {
+	html := `<html><head><meta property="og:title" content="Angel Constance - Indexxx"></head><body>
+		<h1>Angel Constance</h1>
+		<a href="https://www.instagram.com/angel.constance">Instagram</a>
+		<a href="https://www.femjoy.com/models/angel-constance">FemJoy</a>
+		<div>MetArt 12 sets Glam, Pic</div>
+		<div>FemJoy 3 sets Glam, Pic</div>
+	</body></html>`
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
+	if err != nil {
+		t.Fatalf("NewDocumentFromReader() error = %v", err)
+	}
+
+	model := ParseIndexxxModelDocument(doc, "https://www.indexxx.com/m/angel-constance")
+	if model.Name != "Angel Constance" {
+		t.Fatalf("model.Name = %q, want Angel Constance", model.Name)
+	}
+	t.Logf("lines=%v sites=%v", indexxxPageLines(doc), model.Sites)
+	if len(model.Sites) != 2 {
+		t.Fatalf("len(model.Sites) = %d, want 2", len(model.Sites))
+	}
+	if len(model.Links) != 2 {
+		t.Fatalf("len(model.Links) = %d, want 2", len(model.Links))
+	}
+}
 
 func TestParseIndexxxAliasRowsMapsSupportedDomains(t *testing.T) {
 	got, err := ParseIndexxxAliasRows("metart.com\tDanna Bliss\t18\r\nmetartx.com | Danna\nthelifeerotic.com | Alice\nzishy.com | Zoe\nwww.euronudes1.com | Kata A\nwatch4beauty.com | Chloe Moss\nalsscan.com | Liz Ocean")

@@ -208,7 +208,7 @@ export function PersonDetailPage() {
   });
 
   const indexxxPreviewMut = useMutation({
-    mutationFn: (text: string) => people.previewIndexxxAliases(personId, text),
+    mutationFn: ({ text, live }: { text: string; live: boolean }) => people.previewIndexxxAliases(personId, text, live),
     onSuccess: (result) => {
       setIndexxxCandidates(result.data);
       setSelectedIndexxxAliases(new Set());
@@ -470,14 +470,14 @@ export function PersonDetailPage() {
         {indexxxImportOpen && (
           <div className="mb-3 rounded border border-zinc-800 bg-zinc-950/50 p-3">
             <p className="text-[10px] text-zinc-400 mb-2">
-              Open the person's Indexxx profile in your browser and copy the website/model-name rows here.
-              This is a manual copy/import; no API key or StashDB profile is needed.
+              Search by Indexxx model name or HTTPS profile URL, or paste website/model-name rows as a fallback.
+              No API key or StashDB profile is needed.
               {' '}<a href="https://www.indexxx.com/" target="_blank" rel="noreferrer" className="text-blue-300 hover:text-blue-200 underline">
                 Open Indexxx
               </a>
             </p>
             <label htmlFor="indexxx-alias-rows" className="block text-[10px] text-zinc-400 mb-1">
-              Copied rows (tab-separated or “domain | model name”)
+              Indexxx model name, profile URL, or copied rows
             </label>
             <textarea id="indexxx-alias-rows" value={indexxxImportText}
               onChange={(event) => setIndexxxImportText(event.target.value)}
@@ -485,7 +485,11 @@ export function PersonDetailPage() {
               placeholder={'metart.com    Danna Bliss\nmetartx.com | Danna'}
               className="w-full rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:ring-2 focus:ring-blue-500" />
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Button size="sm" className="h-7" onClick={() => indexxxPreviewMut.mutate(indexxxImportText)}
+              <Button size="sm" className="h-7" onClick={() => indexxxPreviewMut.mutate({ text: indexxxImportText, live: true })}
+                disabled={!indexxxImportText.trim() || indexxxPreviewMut.isPending || aliasesLoading || !aliases}>
+                {indexxxPreviewMut.isPending ? 'Searching...' : 'Search Indexxx live'}
+              </Button>
+              <Button size="sm" variant="secondary" className="h-7" onClick={() => indexxxPreviewMut.mutate({ text: indexxxImportText, live: false })}
                 disabled={!indexxxImportText.trim() || indexxxPreviewMut.isPending || aliasesLoading || !aliases}>
                 {indexxxPreviewMut.isPending ? 'Parsing rows...' : 'Preview mappings'}
               </Button>

@@ -274,9 +274,9 @@ export const people = {
     request<{ message: string }>(`/people/${id}/exclude-scan-result`, { method: 'POST', body: JSON.stringify(data) }),
   getProviderAliases: (id: number) =>
     request<ProviderAlias[]>(`/people/${id}/provider-aliases`),
-  previewIndexxxAliases: (id: number, text: string) =>
+  previewIndexxxAliases: (id: number, text: string, live = false) =>
     request<IndexxxAliasPreviewResponse>(`/people/${id}/provider-alias-import-preview`, {
-      method: 'POST', body: JSON.stringify({ text }),
+      method: 'POST', body: JSON.stringify({ text, live }),
     }),
   createProviderAlias: (id: number, data: { provider: string; alias: string }) =>
     request<ProviderAlias>(`/people/${id}/provider-aliases`, { method: 'POST', body: JSON.stringify(data) }),

@@ -1,12 +1,15 @@
 # FemJoy gallery support
 
-Status: Completed — public workflow and parser integration (2026-12-17)
+Status: Completed — public photoset search, metadata, and current page markup (2026-12-17)
 
 ## Problem and intended outcome
 
-FemJoy now uses public model-page gallery links and gallery-detail metadata
-with the existing person-provider alias, missing-gallery, and metadata
-contracts. Gated pages and off-host redirects are rejected explicitly.
+FemJoy uses public model-page photoset links and gallery-detail metadata with
+the existing person-provider alias, missing-gallery, and metadata contracts.
+Current model pages expose photosets as `/post/<id>` cards under the
+`#photosets` section; video cards use the same route shape in a separate
+section and must not be included. Gated pages and off-host redirects are
+rejected explicitly.
 
 ## Scope and non-goals
 
@@ -38,6 +41,8 @@ contracts. Gated pages and off-host redirects are rejected explicitly.
 5. Documentation updated to keep gated workflows disabled.
 6. Added FemJoy to the person alias and missing-gallery dropdown lists.
 7. Routed FemJoy fetches through the existing `GetHTTPClient` WireGuard policy.
+8. Updated model-page parsing for `/post/<id>` photoset cards, excluding video
+   cards and extracting the displayed title and release date.
 
 ## Risks and constraints
 
@@ -52,7 +57,11 @@ contracts. Gated pages and off-host redirects are rejected explicitly.
 
 On 2026-12-17, FemJoy public-page parsing was integrated behind strict host
 and age-gate checks. Gated pages and off-host redirects fail explicitly.
-Synthetic parser tests cover metadata and guard behavior.
+Synthetic parser tests cover metadata, current photoset markup, and video
+exclusion.
 
 Validation:
 - `C:\Program Files\Go\bin\go.exe test ./services` passed.
+- A live `mila k` search through the configured WireGuard client returned 10
+  public photosets with titles, dates, and `/post/<id>` URLs; video results
+  were excluded. No gallery media was fetched.

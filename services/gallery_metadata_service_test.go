@@ -177,6 +177,56 @@ func TestParseFemjoyGalleryDocument(t *testing.T) {
 	}
 }
 
+func TestParseFemjoyModelPage(t *testing.T) {
+	html := `<div class="_thumbnails" id="photosets"><div class="_results _results_posts">
+		<div class="post_item">
+			<h3>Mar 7, 2020 146</h3><h1>Free</h1>
+			<a href="/post/9156"></a><a href="/post/9156">Free</a>
+		</div>
+		<div class="post_item">
+			<h3>Jan 9, 2016 90</h3><h1>Wide Green</h1>
+			<a href="/post/6120">Wide Green</a>
+		</div>
+	</div></div>
+	<div class="_thumbnails" id="videos"><div class="_results _results_posts">
+		<div class="post_item"><h1>Video</h1><a href="/post/12345">Video</a></div>
+	</div></div>
+	<a href="/gal/legacy-1">Legacy gallery</a>`
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(html))
+	if err != nil {
+		t.Fatalf("failed to parse synthetic FemJoy model HTML: %v", err)
+	}
+
+	results := parseFemjoyModelPage(doc, "mila k")
+	if len(results) != 3 {
+		t.Fatalf("got %d results, want 3 photo galleries and the legacy gallery: %#v", len(results), results)
+	}
+	want := map[string]struct {
+		title       string
+		releaseDate string
+		sourceID    string
+	}{
+		"https://www.femjoy.com/post/9156":    {"Free", "2020-03-07", "9156"},
+		"https://www.femjoy.com/post/6120":    {"Wide Green", "2016-01-09", "6120"},
+		"https://www.femjoy.com/gal/legacy-1": {"Legacy gallery", "", "legacy-1"},
+	}
+	for _, result := range results {
+		expected, ok := want[result.URL]
+		if !ok {
+			t.Errorf("unexpected result URL %q (video posts must be excluded)", result.URL)
+			continue
+		}
+		if result.Title != expected.title || result.ReleaseDate != expected.releaseDate || result.SourceID != expected.sourceID {
+			t.Errorf("result for %s = title %q, date %q, source ID %q; want %q, %q, %q",
+				result.URL, result.Title, result.ReleaseDate, result.SourceID,
+				expected.title, expected.releaseDate, expected.sourceID)
+		}
+		if result.Provider != "FemJoy" || len(result.Models) != 1 || result.Models[0] != "Mila K" {
+			t.Errorf("unexpected provider/model data for %s: %#v", result.URL, result)
+		}
+	}
+}
+
 func TestFemjoyGateAndHostGuards(t *testing.T) {
 	for _, raw := range []string{
 		"http://www.femjoy.com/gal/123/test",

@@ -108,9 +108,11 @@ than submitting confirmations or requesting gated media.
 FemJoy requests use the configured WireGuard client when `wireguard.conf` or
 `WIREGUARD_CONF` is available; unavailable tunnel configuration falls back to
 the normal direct HTTP client.
-Indexxx is opened and copied manually in your browser; the app does not fetch
-Indexxx pages. No StashDB profile or external API key is required. Unsupported
-studio domains are not imported.
+The app can search Indexxx by model name or HTTPS profile URL and preview
+supported provider aliases. Pasted website/model rows remain available as a
+fallback. Live imports are host-validated and do not download gallery media.
+No StashDB profile or external API key is required. Unsupported studio domains
+are not imported.
 
 ## Log Levels
 

@@ -21,6 +21,7 @@ func PreviewIndexxxProviderAliases(c *gin.Context) {
 
 	var req struct {
 		Text string `json:"text" binding:"required"`
+		Live bool   `json:"live"`
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64*1024+256)
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -37,7 +38,13 @@ func PreviewIndexxxProviderAliases(c *gin.Context) {
 		return
 	}
 
-	candidates, err := services.ParseIndexxxAliasRows(req.Text)
+	var candidates []services.IndexxxAliasCandidate
+	var err error
+	if req.Live {
+		candidates, err = services.DiscoverIndexxxAliases(req.Text)
+	} else {
+		candidates, err = services.ParseIndexxxAliasRows(req.Text)
+	}
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return

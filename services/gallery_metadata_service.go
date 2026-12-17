@@ -2546,9 +2546,11 @@ const (
 	femjoyMaxPage = 2 * 1024 * 1024
 )
 
-var femjoyGalleryURLPattern = regexp.MustCompile(`(?i)/(?:gal|galleries)/([0-9A-Za-z-]+)`)
+var femjoyGalleryURLPattern = regexp.MustCompile(`(?i)/(?:gal|gallery|galleries|post)/([0-9A-Za-z-]+)`)
+var femjoyPostURLPattern = regexp.MustCompile(`(?i)/post/[0-9A-Za-z-]+(?:[/?#]|$)`)
 var femjoyModelURLPattern = regexp.MustCompile(`(?i)/models?/([0-9A-Za-z-]+)`)
 var femjoyISODatePattern = regexp.MustCompile(`\d{4}-\d{2}-\d{2}`)
+var femjoyListingDatePattern = regexp.MustCompile(`(?i)\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2},\s+\d{4}\b`)
 
 func isFemjoyURL(raw string) bool {
 	u, err := url.Parse(strings.TrimSpace(raw))
@@ -2723,6 +2725,87 @@ func scrapeFemjoyGallery(sourceURL string) (*GalleryMetadata, error) {
 	return &metadata, nil
 }
 
+func parseFemjoyModelReleaseDate(raw string) string {
+	date := femjoyListingDatePattern.FindString(raw)
+	if date == "" {
+		return ""
+	}
+	for _, layout := range []string{"Jan 2, 2006", "January 2, 2006"} {
+		if parsed, err := time.Parse(layout, date); err == nil {
+			return parsed.Format("2006-01-02")
+		}
+	}
+	return ""
+}
+
+func parseFemjoyModelPage(doc *goquery.Document, modelName string) []GallerySearchResult {
+	results := make([]GallerySearchResult, 0)
+	seen := make(map[string]bool)
+	addResult := func(href, title, releaseDate string) {
+		if !femjoyGalleryURLPattern.MatchString(href) {
+			return
+		}
+		galleryURL := femjoyAbsoluteURL(href)
+		if galleryURL == "" || seen[galleryURL] {
+			return
+		}
+		match := femjoyGalleryURLPattern.FindStringSubmatch(galleryURL)
+		if len(match) < 2 {
+			return
+		}
+		seen[galleryURL] = true
+		results = append(results, GallerySearchResult{
+			Provider: "FemJoy", Title: strings.TrimSpace(title), URL: galleryURL,
+			ReleaseDate: releaseDate, SourceID: match[1],
+			Models: []string{titleFromAlias(modelName)},
+		})
+	}
+
+	doc.Find("#photosets .post_item").Each(func(_ int, card *goquery.Selection) {
+		var href string
+		card.Find("a[href]").EachWithBreak(func(_ int, anchor *goquery.Selection) bool {
+			candidate := anchor.AttrOr("href", "")
+			if femjoyPostURLPattern.MatchString(candidate) {
+				href = candidate
+				return false
+			}
+			return true
+		})
+		if href == "" {
+			return
+		}
+
+		title := strings.TrimSpace(card.Find("h1").First().Text())
+		if title == "" {
+			card.Find("a[href]").EachWithBreak(func(_ int, anchor *goquery.Selection) bool {
+				if femjoyPostURLPattern.MatchString(anchor.AttrOr("href", "")) {
+					title = strings.TrimSpace(anchor.Text())
+					if title == "" {
+						title = strings.TrimSpace(anchor.AttrOr("title", ""))
+					}
+					return title == ""
+				}
+				return true
+			})
+		}
+		releaseDate := parseFemjoyModelReleaseDate(card.Find("h3").First().Text())
+		addResult(href, title, releaseDate)
+	})
+
+	doc.Find("a[href]").Each(func(_ int, anchor *goquery.Selection) {
+		href := anchor.AttrOr("href", "")
+		if femjoyPostURLPattern.MatchString(href) {
+			return
+		}
+		title := strings.TrimSpace(anchor.Text())
+		if title == "" {
+			title = strings.TrimSpace(anchor.AttrOr("title", ""))
+		}
+		addResult(href, title, "")
+	})
+	return results
+}
+
 func searchFemjoy(query string) ([]GallerySearchResult, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -2769,32 +2852,7 @@ func searchFemjoy(query string) ([]GallerySearchResult, error) {
 		return nil, fmt.Errorf("FemJoy model page not found: %w", lastErr)
 	}
 
-	results := make([]GallerySearchResult, 0)
-	seen := make(map[string]bool)
-	doc.Find("a[href]").Each(func(_ int, selection *goquery.Selection) {
-		href, ok := selection.Attr("href")
-		if !ok || !femjoyGalleryURLPattern.MatchString(href) {
-			return
-		}
-		galleryURL := femjoyAbsoluteURL(href)
-		if galleryURL == "" || seen[galleryURL] {
-			return
-		}
-		seen[galleryURL] = true
-		title := strings.TrimSpace(selection.Text())
-		if title == "" {
-			title = strings.TrimSpace(selection.AttrOr("title", ""))
-		}
-		sourceID := ""
-		if match := femjoyGalleryURLPattern.FindStringSubmatch(galleryURL); len(match) > 1 {
-			sourceID = match[1]
-		}
-		results = append(results, GallerySearchResult{
-			Provider: "FemJoy", Title: title, URL: galleryURL,
-			SourceID: sourceID,
-			Models:   []string{titleFromAlias(query)},
-		})
-	})
+	results := parseFemjoyModelPage(doc, query)
 	if len(results) == 0 {
 		return nil, fmt.Errorf("FemJoy model page %s contains no public gallery links", modelURL)
 	}
