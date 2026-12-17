@@ -10,6 +10,27 @@ const SITE_LABELS: Record<string, string> = {
   'kitty-kats': 'kitty-kats.net',
 };
 
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+function isRelevantResult(query: string, title: string): boolean {
+  const quotedPhrases = Array.from(query.matchAll(/"([^"]+)"/g), ([, phrase]) => phrase);
+  const phrases = (quotedPhrases.length > 0 ? quotedPhrases : [query])
+    .map(normalizeSearchText)
+    .filter(Boolean);
+
+  if (phrases.length === 0) return true;
+
+  const normalizedTitle = ` ${normalizeSearchText(title)} `;
+  return phrases.every((phrase) => normalizedTitle.includes(` ${phrase} `));
+}
+
 interface VipergirlsSearchDialogProps {
   open: boolean;
   query: string;
@@ -38,6 +59,8 @@ export function VipergirlsSearchDialog({
     onCloseRef.current = onClose;
   }, [onClose]);
   const [scrapedKeys, setScrapedKeys] = useState<Set<string>>(new Set());
+  const [showIrrelevantFor, setShowIrrelevantFor] = useState<string | null>(null);
+  const showIrrelevant = showIrrelevantFor === query;
   const scrapeScope = `${personId}|${query}`;
 
   useEffect(() => {
@@ -87,6 +110,9 @@ export function VipergirlsSearchDialog({
   if (!open) return null;
 
   const results = data?.data ?? [];
+  const relevantResults = results.filter((result) => isRelevantResult(query, result.title));
+  const irrelevantCount = results.length - relevantResults.length;
+  const visibleResults = showIrrelevant ? results : relevantResults;
   const sourceErrors = (data?.sources ?? []).filter((source) => Boolean(source.error));
   const pendingUrl = scrapeMut.isPending ? scrapeMut.variables?.thread_url : undefined;
   const errorMessage = error instanceof Error ? error.message : error ? 'Search failed' : null;
@@ -193,72 +219,101 @@ export function VipergirlsSearchDialog({
           )}
 
           {results.length > 0 && (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-              {results.map((result) => {
-                const isScraping = pendingUrl === result.thread_url;
-                const wasScraped = scrapedKeys.has(`${scrapeScope}|${result.thread_url}`);
-                return (
-                  <div
-                    key={`${result.site}|${result.thread_url}`}
-                    className="flex flex-col overflow-hidden rounded-lg border border-zinc-800 bg-zinc-900/60 hover:border-zinc-700"
+            <>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <p className="text-zinc-500" aria-live="polite">
+                  {showIrrelevant
+                    ? `Showing all ${results.length} results`
+                    : `Showing ${relevantResults.length} relevant of ${results.length} results`}
+                </p>
+                {irrelevantCount > 0 && (
+                  <button
+                    type="button"
+                    aria-pressed={showIrrelevant}
+                    onClick={() => setShowIrrelevantFor((current) => (
+                      current === query ? null : query
+                    ))}
+                    className="rounded px-2 py-1 text-blue-400 hover:bg-zinc-800 hover:text-blue-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                   >
-                    <div className="aspect-[3/2] overflow-hidden bg-zinc-800">
-                      {result.thumbnail_url ? (
-                        <img
-                          src={result.thumbnail_url}
-                          alt=""
-                          loading="lazy"
-                          className="h-full w-full object-cover"
-                          onError={(event) => { event.currentTarget.style.display = 'none'; }}
-                        />
-                      ) : (
-                        <div className="flex h-full items-center justify-center text-[10px] text-zinc-600">
-                          No thumbnail
+                    {showIrrelevant
+                      ? 'Hide irrelevant results'
+                      : `Show ${irrelevantCount} irrelevant result${irrelevantCount === 1 ? '' : 's'}`}
+                  </button>
+                )}
+              </div>
+              {visibleResults.length === 0 ? (
+                <p className="py-10 text-center text-xs text-zinc-500">
+                  No results matched all search phrases. Show irrelevant results to see every forum match.
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                  {visibleResults.map((result) => {
+                    const isScraping = pendingUrl === result.thread_url;
+                    const wasScraped = scrapedKeys.has(`${scrapeScope}|${result.thread_url}`);
+                    return (
+                      <div
+                        key={`${result.site}|${result.thread_url}`}
+                        className="flex flex-col overflow-hidden rounded-lg border border-zinc-800 bg-zinc-900/60 hover:border-zinc-700"
+                      >
+                        <div className="aspect-[3/2] overflow-hidden bg-zinc-800">
+                          {result.thumbnail_url ? (
+                            <img
+                              src={result.thumbnail_url}
+                              alt=""
+                              loading="lazy"
+                              className="h-full w-full object-cover"
+                              onError={(event) => { event.currentTarget.style.display = 'none'; }}
+                            />
+                          ) : (
+                            <div className="flex h-full items-center justify-center text-[10px] text-zinc-600">
+                              No thumbnail
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
-                    <div className="flex flex-1 flex-col p-2.5">
-                      <p className="line-clamp-2 text-xs font-medium text-zinc-200" title={result.title}>
-                        {result.title}
-                      </p>
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        <Badge variant="default" className="text-[10px]">
-                          {SITE_LABELS[result.site] ?? result.site}
-                        </Badge>
-                        <Badge variant="info" className="max-w-full truncate text-[10px]">
-                          {result.sub_forum || 'Unknown forum'}
-                        </Badge>
-                        {wasScraped && (
-                          <Badge variant="success" className="text-[10px]">Linked</Badge>
-                        )}
+                        <div className="flex flex-1 flex-col p-2.5">
+                          <p className="line-clamp-2 text-xs font-medium text-zinc-200" title={result.title}>
+                            {result.title}
+                          </p>
+                          <div className="mt-2 flex flex-wrap gap-1">
+                            <Badge variant="default" className="text-[10px]">
+                              {SITE_LABELS[result.site] ?? result.site}
+                            </Badge>
+                            <Badge variant="info" className="max-w-full truncate text-[10px]">
+                              {result.sub_forum || 'Unknown forum'}
+                            </Badge>
+                            {wasScraped && (
+                              <Badge variant="success" className="text-[10px]">Linked</Badge>
+                            )}
+                          </div>
+                          <div className="mt-3 flex items-center gap-1.5 border-t border-zinc-800 pt-2">
+                            <a
+                              href={result.thread_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex h-7 items-center justify-center gap-1 rounded-md border border-zinc-700 px-2 text-[10px] text-zinc-300 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                            >
+                              View post <ExternalLink size={10} />
+                            </a>
+                            <Button
+                              size="sm"
+                              className="h-7 px-2 text-[10px]"
+                              disabled={isScraping || wasScraped}
+                              onClick={() => scrapeMut.mutate(result)}
+                            >
+                              {isScraping ? <Loader2 size={10} className="animate-spin" /> : <Download size={10} />}
+                              {isScraping ? 'Scraping...' : 'Scrape'}
+                            </Button>
+                          </div>
+                        </div>
                       </div>
-                      <div className="mt-3 flex items-center gap-1.5 border-t border-zinc-800 pt-2">
-                        <a
-                          href={result.thread_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex h-7 items-center justify-center gap-1 rounded-md border border-zinc-700 px-2 text-[10px] text-zinc-300 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                        >
-                          View post <ExternalLink size={10} />
-                        </a>
-                        <Button
-                          size="sm"
-                          className="h-7 px-2 text-[10px]"
-                          disabled={isScraping || wasScraped}
-                          onClick={() => scrapeMut.mutate(result)}
-                        >
-                          {isScraping ? <Loader2 size={10} className="animate-spin" /> : <Download size={10} />}
-                          {isScraping ? 'Scraping...' : 'Scrape'}
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
           )}
 
-          {isFetching && !isLoading && results.length > 0 && (
+          {isFetching && !isLoading && visibleResults.length > 0 && (
             <p className="mt-3 text-center text-[10px] text-zinc-500">Refreshing results...</p>
           )}
         </div>
