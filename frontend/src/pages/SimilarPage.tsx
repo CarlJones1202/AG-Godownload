@@ -321,7 +321,10 @@ export function SimilarPage() {
         <EmptyState message="You haven't favorited any images yet. Favorite a few images and this page will find their common ground for you." />
       ) : isError ? (
         <div className="space-y-4">
-          <EmptyState message="Couldn't load recommendations. The seed images may not be embedded yet." />
+          <EmptyState message="Couldn't load recommendations." />
+          <p role="alert" className="text-center text-sm text-red-400">
+            {error instanceof Error ? error.message : 'An unexpected error occurred.'}
+          </p>
           <div className="flex justify-center">
             <Button variant="ghost" size="sm" onClick={() => refetch()}>
               <RefreshCw size={14} /> Try again

@@ -19,6 +19,9 @@ export function VideoPlayer({ video, onClose, onThumbnailChange }: VideoPlayerPr
   const hideTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const isVr = video.vr_mode === '180' || video.vr_mode === '360';
+  const [videoAspectRatio, setVideoAspectRatio] = useState(
+    () => video.width && video.height ? video.width / video.height : 2
+  );
   const [vrOpen, setVrOpen] = useState(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -192,85 +195,8 @@ export function VideoPlayer({ video, onClose, onThumbnailChange }: VideoPlayerPr
     </p>
   );
 
-  if (isVr) {
-    if (vrOpen) {
-      return <VRPlayer video={video} onClose={() => setVrOpen(false)} />;
-    }
-    // VR preview: show the video in a spherical preview with an "Enter VR" button.
-    const vrLabel = video.vr_mode === '360' ? 'VR 360' : 'VR 180';
-    return (
-      <div className="fixed inset-0 z-50 bg-black select-none flex flex-col">
-        <div className="relative flex-1 flex items-center justify-center overflow-hidden">
-          <div
-            className="relative w-full h-full"
-            style={{
-              transform: `perspective(1200px) rotateX(${video.vr_mode === '360' ? '0deg' : '12deg'})`,
-            }}
-          >
-            <video
-              ref={videoRef}
-              src={src}
-              autoPlay
-              muted
-              loop
-              playsInline
-              className="absolute inset-0 w-full h-full object-cover"
-              style={{
-                borderRadius: video.vr_mode === '360' ? '50%' : '50% 50% 0 0',
-                filter: video.vr_mode === '360' ? 'none' : 'blur(0px)',
-              }}
-            />
-            <div
-              className="absolute inset-0"
-              style={{
-                background:
-                  video.vr_mode === '360'
-                    ? 'radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,0.7) 100%)'
-                    : 'linear-gradient(to bottom, rgba(0,0,0,0) 60%, rgba(0,0,0,0.75) 100%)',
-              }}
-            />
-          </div>
-          {/* Center overlay */}
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 p-6 text-center">
-            <span className="px-3 py-1 rounded-full bg-white/10 text-white/90 text-sm font-semibold uppercase tracking-wider">{vrLabel}</span>
-            <h2 className="text-2xl font-bold text-white max-w-lg truncate">{video.title || video.filename}</h2>
-            <p className="text-sm text-white/60 max-w-md">Drag in VR view to look around. No headset needed.</p>
-            <div className="flex items-center gap-3 mt-2">
-              <button
-                onClick={() => setVrOpen(true)}
-                className="px-6 py-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold transition-colors"
-              >
-                Enter VR Viewer
-              </button>
-              <button
-                onClick={handleSetThumbnail}
-                disabled={savingThumbnail}
-                className="flex items-center gap-2 px-4 py-3 rounded-lg bg-white/10 hover:bg-white/20 text-white font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                title="Use current frame as thumbnail"
-                aria-label="Use current frame as thumbnail"
-              >
-                <Camera size={18} />
-                {savingThumbnail ? 'Saving...' : 'Set thumbnail'}
-              </button>
-              <button
-                onClick={onClose}
-                className="px-5 py-3 rounded-lg bg-white/10 hover:bg-white/20 text-white font-medium transition-colors"
-              >
-                Back
-              </button>
-            </div>
-            {thumbnailFeedbackEl}
-          </div>
-          <button
-            onClick={onClose}
-            className="absolute top-4 right-4 z-10 p-1.5 text-white/60 hover:text-white transition-colors"
-            aria-label="Close"
-          >
-            <X size={22} />
-          </button>
-        </div>
-      </div>
-    );
+  if (vrOpen) {
+    return <VRPlayer video={video} onClose={() => setVrOpen(false)} />;
   }
 
   return (
@@ -286,14 +212,29 @@ export function VideoPlayer({ video, onClose, onThumbnailChange }: VideoPlayerPr
         autoPlay
         loop={loop}
         playsInline
-        className="absolute inset-0 w-full h-full object-contain outline-none"
+        className={`absolute object-contain outline-none ${
+          isVr ? 'max-w-none max-h-full' : 'inset-0 w-full h-full'
+        }`}
+        style={isVr ? {
+          width: `min(200vw, ${videoAspectRatio * 100}vh)`,
+          left: '50%',
+          top: '50%',
+          right: 'auto',
+          bottom: 'auto',
+          transform: 'translate(-75%, -50%)',
+        } : undefined}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
         onTimeUpdate={() => {
           if (videoRef.current) setCurrentTime(videoRef.current.currentTime);
         }}
         onLoadedMetadata={() => {
-          if (videoRef.current) setDuration(Math.floor(videoRef.current.duration));
+          const el = videoRef.current;
+          if (!el) return;
+          setDuration(Math.floor(el.duration));
+          if (isVr && el.videoWidth > 0 && el.videoHeight > 0) {
+            setVideoAspectRatio(el.videoWidth / el.videoHeight);
+          }
         }}
         onClick={handleBackgroundClick}
       >
@@ -325,6 +266,11 @@ export function VideoPlayer({ video, onClose, onThumbnailChange }: VideoPlayerPr
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3 min-w-0 mr-4">
               <span className="text-sm text-white/90 font-medium truncate">{video.title || video.filename}</span>
+              {isVr && (
+                <span className="text-xs text-white/60 shrink-0">
+                  VR {video.vr_mode} · right eye
+                </span>
+              )}
               {video.width && video.height && (
                 <span className="text-xs text-white/50 shrink-0">{video.width}x{video.height}</span>
               )}
@@ -396,6 +342,17 @@ export function VideoPlayer({ video, onClose, onThumbnailChange }: VideoPlayerPr
             </span>
 
             <div className="flex-1" />
+
+            {isVr && (
+              <button
+                onClick={() => setVrOpen(true)}
+                className="px-2 py-1 text-xs text-white/60 hover:text-white transition-colors rounded hover:bg-white/10"
+                title="Switch to immersive VR view"
+                aria-label="Switch to immersive VR view"
+              >
+                VR view
+              </button>
+            )}
 
             {/* Speed */}
             <div className="relative">

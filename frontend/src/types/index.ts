@@ -120,6 +120,7 @@ export interface SimilarImagesResponse {
 export interface EmbedStatus {
   total_images: number;
   embedded: number;
+  current_embedder_embeddings: number;
   pending: number;
   failed: number;
   deferred?: number;

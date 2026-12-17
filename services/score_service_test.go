@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"gallery_api/config"
 	"math"
 	"testing"
@@ -17,6 +18,17 @@ func unitVec(vals ...float64) []float32 {
 		out[i] = float32(v / n)
 	}
 	return out
+}
+
+func TestRecommendFromSeedsReturnsNoIndexedEmbeddingsError(t *testing.T) {
+	originalIndex := VectorIndex
+	VectorIndex = &MemoryIndex{}
+	defer func() { VectorIndex = originalIndex }()
+
+	_, _, err := RecommendFromSeeds([]uint{1}, 24)
+	if !errors.Is(err, ErrNoEmbeddingsIndexed) {
+		t.Fatalf("expected no-index error, got %v", err)
+	}
 }
 
 func TestCentralityWeightsSingleSeed(t *testing.T) {
@@ -154,16 +166,36 @@ func TestRepresentativeSeedVectorsCoverCentralityRange(t *testing.T) {
 	}
 }
 
-func TestCandidateSeedSimilarityIncludesIndividualFavorites(t *testing.T) {
+func TestCandidateSeedSimilarityRequiresConsensus(t *testing.T) {
 	centroid := unitVec(1, 1, 0)
-	candidateVec := unitVec(0, 1, 0)
 	seeds := []seedVector{
 		{id: 1, vec: unitVec(1, 0, 0)},
 		{id: 2, vec: unitVec(0, 1, 0)},
 	}
-	got := candidateSeedSimilarity(centroid, candidateVec, seeds, []float64{1, 1}, 1)
-	if got < 0.99 {
-		t.Fatalf("candidate matching an individual seed should retain that relevance, got %f", got)
+	weights := []float64{1, 1}
+
+	oneSeedMatch := candidateSeedSimilarity(centroid, seeds[1].vec, seeds, weights)
+	consensusMatch := candidateSeedSimilarity(centroid, centroid, seeds, weights)
+	if oneSeedMatch >= 0.7 {
+		t.Fatalf("matching only one seed should not score as consensus, got %f", oneSeedMatch)
+	}
+	if consensusMatch <= oneSeedMatch {
+		t.Fatalf("a candidate matching the consensus should rank higher: consensus=%f one-seed=%f", consensusMatch, oneSeedMatch)
+	}
+}
+
+func TestWeightedPaletteSimilarityFavorsCentralSeedColors(t *testing.T) {
+	seeds := []seedVector{{id: 1}, {id: 2}}
+	weights := []float64{0.8, 0.2}
+	palettes := map[uint][]string{
+		1: {"#FF0000"},
+		2: {"#0000FF"},
+	}
+
+	centralColor := weightedPaletteSimilarity(seeds, weights, palettes, []string{"#FF0000"})
+	outlierColor := weightedPaletteSimilarity(seeds, weights, palettes, []string{"#0000FF"})
+	if centralColor <= outlierColor {
+		t.Fatalf("palette score should favor the central seed color: central=%f outlier=%f", centralColor, outlierColor)
 	}
 }
 

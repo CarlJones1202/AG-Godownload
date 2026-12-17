@@ -70,6 +70,8 @@ func GetSimilarImages(c *gin.Context) {
 		status := http.StatusInternalServerError
 		if errors.Is(err, services.ErrSeedNotEmbedded) {
 			status = http.StatusNotFound
+		} else if errors.Is(err, services.ErrNoEmbeddingsIndexed) {
+			status = http.StatusServiceUnavailable
 		}
 		c.JSON(status, gin.H{"error": err.Error()})
 		return
@@ -360,30 +362,47 @@ func ResetProfile(c *gin.Context) {
 
 // GetEmbedStatus reports embedding pipeline progress.
 func GetEmbedStatus(c *gin.Context) {
-	var total, embedded, pending, failed, deferred int64
+	var total, embedded, activeEmbedded, pending, failed, deferred int64
 	database.DB.Model(&models.Image{}).
 		Where("type = ? AND file_exists = ? AND deleted_at IS NULL", "image", true).Count(&total)
 	database.DB.Model(&models.ImageEmbedding{}).Count(&embedded)
+	embedder := services.CurrentEmbedder()
+	if err := database.DB.Model(&models.ImageEmbedding{}).
+		Joins("JOIN images ON images.id = image_embeddings.image_id").
+		Where("image_embeddings.embedder = ?", embedder.Name()).
+		Where("images.deleted_at IS NULL AND images.type = ? AND images.file_exists = ?", "image", true).
+		Count(&activeEmbedded).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
 	database.DB.Model(&models.EmbedQueue{}).Where("status = ?", "pending").Count(&pending)
 	database.DB.Model(&models.EmbedQueue{}).Where("status = ?", "failed").Count(&failed)
 	database.DB.Model(&models.EmbedQueue{}).Where("status = ?", "deferred").Count(&deferred)
-	embedder := services.CurrentEmbedder()
 	c.JSON(http.StatusOK, gin.H{
-		"total_images": total,
-		"embedded":     embedded,
-		"pending":      pending,
-		"failed":       failed,
-		"deferred":     deferred,
-		"index_size":   services.VectorIndex.Len(),
-		"embedder":     embedder.Name(),
-		"dimension":    embedder.Dim(),
+		"total_images":                total,
+		"embedded":                    embedded,
+		"current_embedder_embeddings": activeEmbedded,
+		"pending":                     pending,
+		"failed":                      failed,
+		"deferred":                    deferred,
+		"index_size":                  services.VectorIndex.Len(),
+		"embedder":                    embedder.Name(),
+		"dimension":                   embedder.Dim(),
 	})
 }
 
 // BackfillEmbeddings enqueues embedding work for every unindexed image.
 func BackfillEmbeddings(c *gin.Context) {
-	n := services.EnqueueMissingEmbeddings()
-	c.JSON(http.StatusAccepted, gin.H{"enqueued": n})
+	retried, err := services.RequeueFailedMissingEmbeddings()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	enqueued := services.EnqueueMissingEmbeddings()
+	c.JSON(http.StatusAccepted, gin.H{
+		"enqueued": enqueued + retried,
+		"retried":  retried,
+	})
 }
 
 func parseImageID(c *gin.Context) (uint, bool) {

@@ -91,10 +91,11 @@ func StartEmbeddingWorker() {
 		}(i)
 	}
 
-	// Startup: drain the persisted queue, revive anything deferred whose file
-	// is now on disk, then backfill anything never scheduled.
+	// Startup: drain pending work, retry bounded failures, revive deferred
+	// files that have returned, then backfill anything never scheduled.
 	go func() {
 		FeedPendingEmbedQueue()
+		FeedRetryableFailed()
 		FeedDeferredEmbedQueue()
 		n := EnqueueMissingEmbeddings()
 		if n > 0 {
@@ -229,6 +230,44 @@ func EnqueueMissingEmbeddings() int {
 		lastID = images[len(images)-1].ID
 	}
 	return count
+}
+
+// RequeueFailedMissingEmbeddings retries failed rows that still lack a vector
+// for the active embedder. It is intended for an explicit admin backfill after
+// fixing an embedding failure, and resets the bounded retry counter.
+func RequeueFailedMissingEmbeddings() (int, error) {
+	embedderName := CurrentEmbedder().Name()
+	var ids []uint
+	err := database.DB.Table("embed_queues").
+		Select("embed_queues.image_id").
+		Joins("JOIN images ON images.id = embed_queues.image_id").
+		Where("embed_queues.status = ?", "failed").
+		Where("images.type = ? AND images.file_exists = ? AND images.deleted_at IS NULL", "image", true).
+		Where("NOT EXISTS (SELECT 1 FROM image_embeddings WHERE image_embeddings.image_id = images.id AND image_embeddings.embedder = ?)", embedderName).
+		Order("embed_queues.id ASC").
+		Pluck("embed_queues.image_id", &ids).Error
+	if err != nil {
+		return 0, fmt.Errorf("find failed embeddings to retry: %w", err)
+	}
+
+	retried := 0
+	for _, id := range ids {
+		result := database.DB.Model(&models.EmbedQueue{}).
+			Where("image_id = ? AND status = ?", id, "failed").
+			Updates(map[string]interface{}{"status": "pending", "attempts": 0})
+		if result.Error != nil {
+			return retried, fmt.Errorf("reset failed embedding for image %d: %w", id, result.Error)
+		}
+		if result.RowsAffected == 0 {
+			continue
+		}
+		retried++
+		select {
+		case EmbedWorkQueue <- id:
+		default:
+		}
+	}
+	return retried, nil
 }
 
 // ProcessEmbed computes and stores the embedding, features and derived tags

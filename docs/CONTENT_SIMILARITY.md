@@ -74,20 +74,23 @@ For seed image `s` and candidate `c`:
 
 ```
 Dpref  = cosine(profile_vec, vec(c))
-Dsim   = cosine(vec(s), vec(c))
+Dsim   = for one seed: cosine(vec(s), vec(c))
+         for a set: mean(centroid cosine, centrality-weighted per-seed mean)
 Dtags  = affinity-weighted tag coverage, normalized to [0,1]
-Dcolor = symmetric nearest-color palette similarity, normalized to [0,1]
+Dcolor = centrality-weighted mean of symmetric per-seed palette similarities
 
 score(c) = 0.5·Dsim + 0.25·Dtags + 0.15·Dcolor + 0.10·Dpref
 ```
 
 The personal term is inactive until the profile has enough positive and negative
-examples. Tag coverage is normalized by total consensus-tag weight, so adding more
-tags cannot inflate a candidate's score beyond 1; negative tag affinity reduces
-the score. Palette similarity averages nearest-color similarity in both
-directions, penalizing colors that are present in only one palette. Candidates
-are deduplicated and rescored against the full seed set, then selected greedily
-with an MMR penalty for vector/tag overlap.
+examples. For multiple seeds, both vector and color scores aggregate similarity
+across the set, so a strong match to just one seed cannot stand in for consensus.
+Tag coverage is normalized by total consensus-tag weight, so adding more tags
+cannot inflate a candidate's score beyond 1; negative tag affinity reduces the
+score. Palette similarity averages nearest-color similarity in both directions,
+penalizing colors that are present in only one palette. Candidates are
+deduplicated and rescored against the full seed set, then selected greedily with
+an MMR penalty for vector/tag overlap.
 The default diversity strength is 0.3 to keep relevance ahead of novelty; it
 remains configurable. Seed galleries are excluded, and repeated galleries/sources
 are penalized rather than hard-capped.
@@ -113,8 +116,8 @@ The Go server registers these at root paths. The frontend prefixes calls with
 | `POST /profile/reset` | Reset the shared taste profile. |
 | `POST /recommendations/events` | Record open/favorite/not-interested/rating events for a set. |
 | `GET /admin/recommendations/metrics?days=30` | Totals and per-mode metrics for a 1–365 day window. |
-| `POST /admin/embed/backfill` | Queue missing embeddings/features. |
-| `GET /admin/embed/status` | Done/pending/failed counts and embedder version. |
+| `POST /admin/embed/backfill` | Queue missing embeddings/features and retry failed images missing the active embedder's vector. |
+| `GET /admin/embed/status` | Total stored embeddings, eligible images embedded by the active model, index size, queue counts, and embedder version. |
 
 Recommendations carry a set ID; the Similar page and Lightbox strip record events
 against it. Impressions and engagement counts are unique image/set pairs, so open,

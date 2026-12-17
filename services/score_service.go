@@ -14,6 +14,10 @@ import (
 // ErrSeedNotEmbedded is returned when the seed image has no vector yet.
 var ErrSeedNotEmbedded = errors.New("image is not embedded yet")
 
+// ErrNoEmbeddingsIndexed is returned while the active embedder has no vectors
+// available for recommendation searches.
+var ErrNoEmbeddingsIndexed = errors.New("no embeddings indexed yet")
+
 // Recommendation is one ranked result with human-readable reasons.
 type Recommendation struct {
 	Image     models.Image `json:"image"`
@@ -117,7 +121,7 @@ func centralityWeights(vecs [][]float32) []float64 {
 // original single-seed behavior.
 func RecommendFromSeeds(seedIDs []uint, limit int) ([]Recommendation, *Consensus, error) {
 	if VectorIndex.Len() == 0 {
-		return nil, nil, errors.New("no embeddings indexed yet")
+		return nil, nil, ErrNoEmbeddingsIndexed
 	}
 	if limit <= 0 || limit > 200 {
 		limit = 24
@@ -217,19 +221,9 @@ func RecommendFromSeeds(seedIDs []uint, limit int) ([]Recommendation, *Consensus
 		consensus.CommonTagNames = append(consensus.CommonTagNames, nameByTagID[tid])
 	}
 
-	// Merged color palette: union of every embedded seed palette, exact-hex deduped.
+	// Candidate colors are scored against each seed palette separately so one
+	// outlying palette cannot count as full consensus.
 	seedColorMap := bulkImageColors(consensus.EmbeddedIDs)
-	seenColors := map[string]bool{}
-	var mergedPalette []string
-	for _, id := range consensus.EmbeddedIDs {
-		for _, hex := range seedColorMap[id] {
-			if seenColors[hex] {
-				continue
-			}
-			seenColors[hex] = true
-			mergedPalette = append(mergedPalette, hex)
-		}
-	}
 
 	profileReady := DefaultProfile.Ready()
 	prefVec := DefaultProfile.Vector()
@@ -292,15 +286,9 @@ func RecommendFromSeeds(seedIDs []uint, limit int) ([]Recommendation, *Consensus
 	weight := config.Global.Embedding.RecWeights
 
 	cands := make([]candidate, 0, len(validIDs))
-	maxSeedWeight := 0.0
-	for _, w := range weights {
-		if w > maxSeedWeight {
-			maxSeedWeight = w
-		}
-	}
 	for _, id := range validIDs {
 		vec := vecMap[id]
-		vecSim := candidateSeedSimilarity(centroid, vec, embedded, weights, maxSeedWeight)
+		vecSim := candidateSeedSimilarity(centroid, vec, embedded, weights)
 		c := candidate{
 			imageID:   id,
 			vec:       vec,
@@ -311,7 +299,7 @@ func RecommendFromSeeds(seedIDs []uint, limit int) ([]Recommendation, *Consensus
 			tagNames:  tagDataMap[id].names,
 		}
 		c.tagSim = computeTagSimWeighted(consensus.CommonTags, c.tagIDs, affinities)
-		c.colorSim = paletteSimilarity(mergedPalette, colorMap[id])
+		c.colorSim = weightedPaletteSimilarity(embedded, weights, seedColorMap, colorMap[id])
 		if profileReady && prefVec != nil {
 			sim := dotProduct(prefVec, c.vec)
 			if sim < 0 {
@@ -377,18 +365,21 @@ func RecommendFromSeeds(seedIDs []uint, limit int) ([]Recommendation, *Consensus
 	return recs, consensus, nil
 }
 
-func candidateSeedSimilarity(centroid, vec []float32, seeds []seedVector, weights []float64, maxWeight float64) float64 {
-	similarity := cosineVec(centroid, vec)
-	if maxWeight <= 0 {
-		return similarity
-	}
+func candidateSeedSimilarity(centroid, vec []float32, seeds []seedVector, weights []float64) float64 {
+	centroidSimilarity := cosineVec(centroid, vec)
+	var weightedSimilarity, totalWeight float64
 	for i, seed := range seeds {
-		seedSimilarity := cosineVec(seed.vec, vec) * weights[i] / maxWeight
-		if seedSimilarity > similarity {
-			similarity = seedSimilarity
+		weight := weights[i]
+		if weight <= 0 {
+			continue
 		}
+		weightedSimilarity += cosineVec(seed.vec, vec) * weight
+		totalWeight += weight
 	}
-	return similarity
+	if totalWeight == 0 {
+		return centroidSimilarity
+	}
+	return (centroidSimilarity + weightedSimilarity/totalWeight) / 2
 }
 
 func firstGalleryID(ids []uint) uint {
@@ -669,6 +660,22 @@ func paletteDirectionSimilarity(from, to [][3]int) float64 {
 		sum += CalculateColorSimilarity(distance) / 100.0
 	}
 	return sum / float64(len(from))
+}
+
+func weightedPaletteSimilarity(seeds []seedVector, weights []float64, palettes map[uint][]string, candidate []string) float64 {
+	var weightedSimilarity, totalWeight float64
+	for i, seed := range seeds {
+		if i >= len(weights) || weights[i] <= 0 || len(palettes[seed.id]) == 0 {
+			continue
+		}
+		weight := weights[i]
+		weightedSimilarity += paletteSimilarity(palettes[seed.id], candidate) * weight
+		totalWeight += weight
+	}
+	if totalWeight == 0 {
+		return 0
+	}
+	return weightedSimilarity / totalWeight
 }
 
 func buildReasons(c *candidate, consensusTags []string) []string {

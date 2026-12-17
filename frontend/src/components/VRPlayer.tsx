@@ -22,11 +22,6 @@ export function VRPlayer({ video, onClose }: VRPlayerProps) {
   const is360 = video.vr_mode === '360';
   const src = videoUrl(video.filename);
 
-  useEffect(() => {
-    document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = ''; };
-  }, []);
-
   // Load A-Frame library via CDN if not already present.
   useEffect(() => {
     if (window.AFRAME) return;

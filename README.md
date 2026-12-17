@@ -97,6 +97,10 @@ gallery media to members; the app does not fetch its disallowed API or media
 paths. EuroNudes currently exposes limited metadata, with no confirmed per-set
 release date. Alsscan uses its public metadata API (not its robots-disallowed
 `/search/` route); the app does not fetch gallery media.
+FemJoy remains unsupported: its current site requires an explicit adult-entry
+confirmation before content is available, and no non-gated public search and
+metadata workflow has been verified. The app does not simulate that confirmation
+or request gated endpoints.
 Indexxx is opened and copied manually in your browser; the app does not fetch
 Indexxx pages. No StashDB profile or external API key is required. Unsupported
 studio domains are not imported.
