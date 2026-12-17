@@ -1,6 +1,7 @@
 # Indexxx Live Discovery
 
-Status: In Progress
+Status: Completed
+Completion date: 2026-12-17
 
 ## Problem
 The provider-alias import currently requires users to copy website/model rows from
@@ -52,3 +53,5 @@ or HTTPS profile URL, while retaining pasted-row import as a fallback.
 ## Validation
 - Go service tests for parsing and HTTP guardrails.
 - Frontend typecheck/build.
+- Validation performed: `go test ./services ./handlers` passed.
+- Validation performed: `npm run build` passed with one existing-style bundle-size warning.

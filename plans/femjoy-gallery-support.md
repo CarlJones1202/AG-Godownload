@@ -1,6 +1,6 @@
 # FemJoy gallery support
 
-Status: Completed — public photoset search, metadata, and current page markup (2026-12-17)
+Status: Completed — photoset search, metadata, and preview thumbnails (2026-12-17)
 
 ## Problem and intended outcome
 
@@ -17,7 +17,8 @@ rejected explicitly.
 - Restrict requests to HTTPS FemJoy hosts and limit response sizes.
 - Preserve existing provider contracts and synthetic parser tests.
 - Use only public pages or documented public endpoints; do not bypass login,
-  age gates, anti-bot controls, or restrictions, and do not fetch gallery media.
+  age gates, anti-bot controls, or restrictions. Use listed preview thumbnails
+  for result cards, but do not fetch full-size gallery media.
 - If a compliant workflow cannot be established, leave FemJoy disabled and
   record what blocked support.
 
@@ -43,11 +44,15 @@ rejected explicitly.
 7. Routed FemJoy fetches through the existing `GetHTTPClient` WireGuard policy.
 8. Updated model-page parsing for `/post/<id>` photoset cards, excluding video
    cards and extracting the displayed title and release date.
+9. Extracted public card previews from the FemJoy CDN and supplied them in both
+   thumbnail fields for immediate display and existing scan-thumbnail caching.
 
 ## Risks and constraints
 
 - Site routes and page markup may change; fail explicitly if required metadata
   or results are absent.
+- FemJoy CDN preview URLs may be temporary; rely on the existing local scan
+  thumbnail cache for persisted scan results.
 - Do not infer access permission from a URL being technically reachable.
 - The homepage currently presents an explicit adult-entry confirmation. Its
   robots file permits crawling, but that does not remove the entry restriction.
@@ -58,10 +63,10 @@ rejected explicitly.
 On 2026-12-17, FemJoy public-page parsing was integrated behind strict host
 and age-gate checks. Gated pages and off-host redirects fail explicitly.
 Synthetic parser tests cover metadata, current photoset markup, and video
-exclusion.
+exclusion, thumbnail extraction, and CDN host restrictions.
 
 Validation:
 - `C:\Program Files\Go\bin\go.exe test ./services` passed.
 - A live `mila k` search through the configured WireGuard client returned 10
   public photosets with titles, dates, and `/post/<id>` URLs; video results
-  were excluded. No gallery media was fetched.
+  were excluded. No full-size gallery media was fetched.

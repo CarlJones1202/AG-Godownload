@@ -181,6 +181,10 @@ func TestParseFemjoyModelPage(t *testing.T) {
 	html := `<div class="_thumbnails" id="photosets"><div class="_results _results_posts">
 		<div class="post_item">
 			<h3>Mar 7, 2020 146</h3><h1>Free</h1>
+			<div class="post_image">
+				<img src="https://c761afdd6a.mjedge.net/hw/assets/assets/images/no_gallery_cover.jpg">
+				<img src="//c75600be0a.mjedge.net/hw/assets/studios/photo.jpg">
+			</div>
 			<a href="/post/9156"></a><a href="/post/9156">Free</a>
 		</div>
 		<div class="post_item">
@@ -223,6 +227,27 @@ func TestParseFemjoyModelPage(t *testing.T) {
 		}
 		if result.Provider != "FemJoy" || len(result.Models) != 1 || result.Models[0] != "Mila K" {
 			t.Errorf("unexpected provider/model data for %s: %#v", result.URL, result)
+		}
+		if result.SourceID == "9156" {
+			wantThumbnail := "https://c75600be0a.mjedge.net/hw/assets/studios/photo.jpg"
+			if result.Thumbnail != wantThumbnail || result.ThumbnailURL != wantThumbnail {
+				t.Errorf("thumbnail fields = %q and %q, want %q", result.Thumbnail, result.ThumbnailURL, wantThumbnail)
+			}
+		}
+	}
+}
+
+func TestFemjoyThumbnailURLHostGuard(t *testing.T) {
+	if got := femjoyThumbnailURL("//c75600be0a.mjedge.net/cover.jpg"); got != "https://c75600be0a.mjedge.net/cover.jpg" {
+		t.Errorf("FemJoy CDN URL = %q, want https URL", got)
+	}
+	for _, raw := range []string{
+		"http://c75600be0a.mjedge.net/cover.jpg",
+		"https://mjedge.net.evil.example/cover.jpg",
+		"https://example.com/cover.jpg",
+	} {
+		if got := femjoyThumbnailURL(raw); got != "" {
+			t.Errorf("femjoyThumbnailURL(%q) = %q, want empty", raw, got)
 		}
 	}
 }

@@ -10,8 +10,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// PreviewIndexxxProviderAliases parses copied Indexxx site/model rows for
-// review. It does not make requests to Indexxx or save aliases.
+// PreviewIndexxxProviderAliases previews live or pasted Indexxx alias data.
+// It does not save aliases.
 func PreviewIndexxxProviderAliases(c *gin.Context) {
 	var person models.Person
 	if err := database.DB.First(&person, c.Param("id")).Error; err != nil {

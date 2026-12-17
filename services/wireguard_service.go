@@ -67,6 +67,7 @@ func ShouldUseWireGuard(targetURL string) bool {
 		"thelifeerotic.com",
 		"eternaldesire.com",
 		"mplstudios.com",
+		"indexxx.com",
 	}
 
 	lowerURL := strings.ToLower(targetURL)

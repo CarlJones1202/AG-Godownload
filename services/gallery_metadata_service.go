@@ -2738,10 +2738,57 @@ func parseFemjoyModelReleaseDate(raw string) string {
 	return ""
 }
 
+func femjoyThumbnailURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if strings.HasPrefix(raw, "//") {
+		raw = "https:" + raw
+	} else if strings.HasPrefix(raw, "/") {
+		raw = femjoyBaseURL + raw
+	}
+
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" {
+		return ""
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	// FemJoy serves model-card preview images from mjedge.net.
+	if host == "femjoy.com" || host == "www.femjoy.com" ||
+		host == "mjedge.net" || strings.HasSuffix(host, ".mjedge.net") {
+		return u.String()
+	}
+	return ""
+}
+
+func femjoyModelCardThumbnail(card *goquery.Selection) string {
+	thumbnail := ""
+	card.Find(".post_image img").Each(func(_ int, image *goquery.Selection) {
+		for _, attribute := range []string{"data-src", "data-lazy-src", "data-original", "data-srcset", "src", "srcset"} {
+			raw := strings.TrimSpace(image.AttrOr(attribute, ""))
+			if strings.Contains(attribute, "srcset") {
+				fields := strings.Fields(raw)
+				if len(fields) > 0 {
+					raw = strings.TrimSuffix(fields[0], ",")
+				}
+			}
+			if strings.Contains(strings.ToLower(raw), "no_gallery_cover") {
+				continue
+			}
+			if candidate := femjoyThumbnailURL(raw); candidate != "" {
+				thumbnail = candidate
+				break
+			}
+		}
+	})
+	return thumbnail
+}
+
 func parseFemjoyModelPage(doc *goquery.Document, modelName string) []GallerySearchResult {
 	results := make([]GallerySearchResult, 0)
 	seen := make(map[string]bool)
-	addResult := func(href, title, releaseDate string) {
+	addResult := func(href, title, releaseDate, thumbnail string) {
 		if !femjoyGalleryURLPattern.MatchString(href) {
 			return
 		}
@@ -2756,8 +2803,8 @@ func parseFemjoyModelPage(doc *goquery.Document, modelName string) []GallerySear
 		seen[galleryURL] = true
 		results = append(results, GallerySearchResult{
 			Provider: "FemJoy", Title: strings.TrimSpace(title), URL: galleryURL,
-			ReleaseDate: releaseDate, SourceID: match[1],
-			Models: []string{titleFromAlias(modelName)},
+			Thumbnail: thumbnail, ThumbnailURL: thumbnail, ReleaseDate: releaseDate,
+			SourceID: match[1], Models: []string{titleFromAlias(modelName)},
 		})
 	}
 
@@ -2789,7 +2836,7 @@ func parseFemjoyModelPage(doc *goquery.Document, modelName string) []GallerySear
 			})
 		}
 		releaseDate := parseFemjoyModelReleaseDate(card.Find("h3").First().Text())
-		addResult(href, title, releaseDate)
+		addResult(href, title, releaseDate, femjoyModelCardThumbnail(card))
 	})
 
 	doc.Find("a[href]").Each(func(_ int, anchor *goquery.Selection) {
@@ -2801,7 +2848,7 @@ func parseFemjoyModelPage(doc *goquery.Document, modelName string) []GallerySear
 		if title == "" {
 			title = strings.TrimSpace(anchor.AttrOr("title", ""))
 		}
-		addResult(href, title, "")
+		addResult(href, title, "", "")
 	})
 	return results
 }
