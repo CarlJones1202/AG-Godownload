@@ -593,63 +593,82 @@ func computeTagSimWeighted(consensusTags map[uint]float64, candIDs []uint, affin
 	if len(consensusTags) == 0 || len(candIDs) == 0 {
 		return 0
 	}
-	total := 0.0
+	candidateTags := make(map[uint]bool, len(candIDs))
 	for _, id := range candIDs {
-		if w, ok := consensusTags[id]; ok {
-			a := affinities[id]
-			if a == 0 {
-				a = 0.5
-			}
-			if a > 1 {
-				a = 1
-			}
-			total += a * w
+		candidateTags[id] = true
+	}
+
+	total, possible := 0.0, 0.0
+	for id, weight := range consensusTags {
+		if weight <= 0 {
+			continue
+		}
+		affinity, ok := affinities[id]
+		if !ok || affinity == 0 {
+			affinity = 0.5
+		}
+		if affinity < -1 {
+			affinity = -1
+		} else if affinity > 1 {
+			affinity = 1
+		}
+		possible += weight
+		if candidateTags[id] {
+			total += weight * affinity
 		}
 	}
-	if total < 0 {
-		total = 0
-	}
-	norm := math.Sqrt(float64(len(consensusTags)))
-	if norm == 0 {
+	if possible <= 0 {
 		return 0
 	}
-	return total / norm
+	score := total / possible
+	if score < 0 {
+		return 0
+	}
+	if score > 1 {
+		return 1
+	}
+	return score
 }
 
-// paletteSimilarity averages the per-color similarity between two dominant
-// color palettes (0-1, 1 = identical palette).
+// paletteSimilarity symmetrically averages the nearest-color similarity in
+// both directions, so unmatched colors on either palette reduce the score.
 func paletteSimilarity(seed, cand []string) float64 {
 	if len(seed) == 0 || len(cand) == 0 {
 		return 0
 	}
-	candidateColors := make([][3]int, 0, len(cand))
-	for _, hex := range cand {
+	seedColors := parsePaletteRGB(seed)
+	candidateColors := parsePaletteRGB(cand)
+	if len(seedColors) == 0 || len(candidateColors) == 0 {
+		return 0
+	}
+	return (paletteDirectionSimilarity(seedColors, candidateColors) +
+		paletteDirectionSimilarity(candidateColors, seedColors)) / 2
+}
+
+func parsePaletteRGB(palette []string) [][3]int {
+	colors := make([][3]int, 0, len(palette))
+	for _, hex := range palette {
 		r, g, b, err := HexToRGB(hex)
 		if err == nil {
-			candidateColors = append(candidateColors, [3]int{r, g, b})
+			colors = append(colors, [3]int{r, g, b})
 		}
 	}
+	return colors
+}
+
+func paletteDirectionSimilarity(from, to [][3]int) float64 {
 	sum := 0.0
-	count := 0
-	for _, sc := range seed {
-		r, g, b, err := HexToRGB(sc)
-		if err != nil || len(candidateColors) == 0 {
-			continue
-		}
+	for _, source := range from {
 		distance := math.MaxFloat64
-		for _, color := range candidateColors {
-			d := ColorDistance(r, g, b, color[0], color[1], color[2])
+		for _, target := range to {
+			d := ColorDistance(source[0], source[1], source[2], target[0], target[1], target[2])
 			if d < distance {
 				distance = d
 			}
 		}
 		sum += CalculateColorSimilarity(distance) / 100.0
-		count++
 	}
-	if count == 0 {
-		return 0
-	}
-	return sum / float64(count)
+	return sum / float64(len(from))
 }
 
 func buildReasons(c *candidate, consensusTags []string) []string {

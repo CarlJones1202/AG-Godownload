@@ -75,11 +75,34 @@ func TestComputeTagSimWeightedSharedTagCounts(t *testing.T) {
 }
 
 func TestComputeTagSimWeightedAffinityBoost(t *testing.T) {
-	consensus := map[uint]float64{1: 1}
+	consensus := map[uint]float64{1: 1, 2: 1}
 	base := computeTagSimWeighted(consensus, []uint{1}, map[uint]float64{})
 	boosted := computeTagSimWeighted(consensus, []uint{1}, map[uint]float64{1: 1})
 	if boosted <= base {
 		t.Fatalf("positive affinity should boost the tag score: %f vs %f", boosted, base)
+	}
+}
+
+func TestComputeTagSimWeightedIsBoundedAndNormalized(t *testing.T) {
+	consensus := map[uint]float64{1: 0.8, 2: 0.4, 3: 0.25}
+	affinities := map[uint]float64{1: 1, 2: 1, 3: 1}
+
+	full := computeTagSimWeighted(consensus, []uint{1, 2, 3}, affinities)
+	partial := computeTagSimWeighted(consensus, []uint{1}, affinities)
+	if full != 1 {
+		t.Fatalf("complete overlap should score 1, got %f", full)
+	}
+	if partial <= 0 || partial >= full {
+		t.Fatalf("partial overlap should be normalized within (0,1), got %f", partial)
+	}
+}
+
+func TestComputeTagSimWeightedPenalizesDislikedTags(t *testing.T) {
+	consensus := map[uint]float64{1: 1, 2: 1}
+	neutral := computeTagSimWeighted(consensus, []uint{1}, nil)
+	disliked := computeTagSimWeighted(consensus, []uint{1}, map[uint]float64{1: -0.5})
+	if disliked >= neutral {
+		t.Fatalf("matching a disliked tag should lower the score: neutral=%f disliked=%f", neutral, disliked)
 	}
 }
 
@@ -96,6 +119,15 @@ func TestPaletteSimilarityUsesEverySeedColor(t *testing.T) {
 	sim := paletteSimilarity([]string{"#FF0000", "#00FF00"}, []string{"#FF0000"})
 	if sim >= 1 || sim <= 0 {
 		t.Fatalf("expected both seed colors to contribute, got %f", sim)
+	}
+}
+
+func TestPaletteSimilarityPenalizesExtraCandidateColors(t *testing.T) {
+	seed := []string{"#FF0000"}
+	exact := paletteSimilarity(seed, []string{"#FF0000"})
+	extra := paletteSimilarity(seed, []string{"#FF0000", "#0000FF"})
+	if extra >= exact {
+		t.Fatalf("extra unmatched candidate colors should reduce similarity: exact=%f extra=%f", exact, extra)
 	}
 }
 
@@ -152,5 +184,20 @@ func TestSelectMMRPenalizesRepeatedSources(t *testing.T) {
 	}
 	if selected[3].imageID != 5 {
 		t.Fatalf("expected a new source to outrank a fourth result from the same source, got ids %d last", selected[3].imageID)
+	}
+}
+
+func TestSelectMMRDefaultPrefersRelevantNearMatch(t *testing.T) {
+	previous := config.Global.Embedding.RecDiversityLambda
+	config.Global.Embedding.RecDiversityLambda = 0.3
+	defer func() { config.Global.Embedding.RecDiversityLambda = previous }()
+
+	selected := selectMMR([]candidate{
+		{imageID: 1, score: 0.9, vec: unitVec(1, 0)},
+		{imageID: 2, score: 0.8, vec: unitVec(1, 0.1)},
+		{imageID: 3, score: 0.35, vec: unitVec(0, 1)},
+	}, 2, nil)
+	if len(selected) != 2 || selected[1].imageID != 2 {
+		t.Fatalf("default balance should retain the highly relevant near-match, got %#v", selected)
 	}
 }

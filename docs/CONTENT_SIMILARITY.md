@@ -75,16 +75,22 @@ For seed image `s` and candidate `c`:
 ```
 Dpref  = cosine(profile_vec, vec(c))
 Dsim   = cosine(vec(s), vec(c))
-Dtags  = tag affinity overlap
-Dcolor = existing palette similarity, normalized to [0,1]
+Dtags  = affinity-weighted tag coverage, normalized to [0,1]
+Dcolor = symmetric nearest-color palette similarity, normalized to [0,1]
 
 score(c) = 0.5·Dsim + 0.25·Dtags + 0.15·Dcolor + 0.10·Dpref
 ```
 
 The personal term is inactive until the profile has enough positive and negative
-examples. Candidates are deduplicated and rescored against the full seed set, then
-selected greedily with an MMR penalty for vector/tag overlap. Seed galleries are
-excluded, and repeated galleries/sources are penalized rather than hard-capped.
+examples. Tag coverage is normalized by total consensus-tag weight, so adding more
+tags cannot inflate a candidate's score beyond 1; negative tag affinity reduces
+the score. Palette similarity averages nearest-color similarity in both
+directions, penalizing colors that are present in only one palette. Candidates
+are deduplicated and rescored against the full seed set, then selected greedily
+with an MMR penalty for vector/tag overlap.
+The default diversity strength is 0.3 to keep relevance ahead of novelty; it
+remains configurable. Seed galleries are excluded, and repeated galleries/sources
+are penalized rather than hard-capped.
 
 Only images with `type='image'`, `file_exists=true`, a valid embedding, and no soft
 delete are considered. Ratings of 1–2 are treated as explicit negatives and excluded
@@ -135,7 +141,7 @@ including repeat ratings.
 | `EMBED_TAG_THRESHOLD` | `0.3` | Tag score cutoff. |
 | `EMBED_CONCURRENCY` | `2` | Embedding worker concurrency. |
 | `REC_WEIGHTS` | `0.5,0.25,0.15,0.10` | Similarity, tags, color, preference weights; normalized if they do not sum to 1. |
-| `REC_DIVERSITY_LAMBDA` | `0.6` | MMR diversity strength. |
+| `REC_DIVERSITY_LAMBDA` | `0.3` | MMR diversity strength; higher values favor novelty over relevance. |
 
 Changing the embedding model requeues images under the new model version before
 their vectors enter the index; mixed versions are never scored together.

@@ -10,7 +10,6 @@ frontend/node_modules
 *.db-wal
 
 # Local secrets and runtime credentials
-.env
 !.env.example
 wireguard.conf
 *_cookies.txt

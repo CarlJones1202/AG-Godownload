@@ -30,6 +30,8 @@ A Go-based image gallery API with automatic crawling and image ripping capabilit
    ```powershell
    ./start-db.ps1
    ```
+   This also creates the local `gallery` database if it is missing, including
+   when PostgreSQL was already running.
    *(To stop the database later: `./stop-db.ps1`)*
 
 2. Start the server:

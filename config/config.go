@@ -161,7 +161,7 @@ func Load() {
 			}
 		}
 	}
-	Global.Embedding.RecDiversityLambda = getEnvAsFloat("REC_DIVERSITY_LAMBDA", 0.6)
+	Global.Embedding.RecDiversityLambda = getEnvAsFloat("REC_DIVERSITY_LAMBDA", 0.3)
 }
 
 func getEnv(key, fallback string) string {
