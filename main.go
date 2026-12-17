@@ -140,6 +140,8 @@ func main() {
 	r.GET("/admin/failed-sources", handlers.GetFailedSources)
 	r.POST("/admin/failed-sources/:id/retry", handlers.RetrySource)
 	r.POST("/admin/failed-sources/retry-all", handlers.RetryAllSources)
+	r.GET("/admin/gallery-download-audit", handlers.GetGalleryDownloadAuditStatus)
+	r.POST("/admin/gallery-download-audit", handlers.StartGalleryDownloadAudit)
 	r.POST("/sources/:id/crawl", handlers.CrawlSource)
 	r.DELETE("/sources/:id", handlers.DeleteSource)
 	r.PATCH("/sources/:id/priority", handlers.UpdateSourcePriority)

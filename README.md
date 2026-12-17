@@ -76,6 +76,10 @@ To audit all galleries with an HTTP(S) source, use:
 go run ./cmd/recover-source -all
 ```
 
+The same all-gallery audit is available in the dashboard under **Admin →
+Gallery Download Audit**. It shows progress and reports galleries that could
+not be checked or queued.
+
 The command reports both counts and persists a queued status only when they
 differ, then asks the running server to start the crawl immediately. Keep the
 server running and use the same database configuration as the server. By

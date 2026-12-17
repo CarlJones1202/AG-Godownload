@@ -74,7 +74,8 @@ For seed image `s` and candidate `c`:
 
 ```
 Dpref  = cosine(profile_vec, vec(c))
-Dsim   = for one seed: cosine(vec(s), vec(c))
+Dsim   = for one low-level seed: cosine(vec(s), vec(c))
+         for one semantic seed: 0.6·semantic cosine + 0.4·visual-feature cosine
          for a set: mean(centroid cosine, centrality-weighted per-seed mean)
 Dtags  = affinity-weighted tag coverage, normalized to [0,1]
 Dcolor = centrality-weighted mean of symmetric per-seed palette similarities
@@ -85,6 +86,10 @@ score(c) = 0.5·Dsim + 0.25·Dtags + 0.15·Dcolor + 0.10·Dpref
 The personal term is inactive until the profile has enough positive and negative
 examples. For multiple seeds, both vector and color scores aggregate similarity
 across the set, so a strong match to just one seed cannot stand in for consensus.
+For a single semantic seed, the vector score also uses the stored low-level
+visual descriptors (color layout, aspect, and edge statistics); if those
+descriptors are missing, it falls back to semantic similarity. The built-in
+low-level embedder already uses these descriptors, so it is not double-counted.
 Tag coverage is normalized by total consensus-tag weight, so adding more tags
 cannot inflate a candidate's score beyond 1; negative tag affinity reduces the
 score. Palette similarity averages nearest-color similarity in both directions,

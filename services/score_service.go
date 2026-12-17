@@ -274,6 +274,19 @@ func RecommendFromSeeds(seedIDs []uint, limit int) ([]Recommendation, *Consensus
 	sourceMap := bulkImageSourceIDs(ids)
 	tagDataMap := bulkImageTagData(ids)
 	colorMap := bulkImageColors(ids)
+	useVisualDescriptors := len(embedded) == 1
+	if _, lowLevel := CurrentEmbedder().(*LowLevelEmbedder); lowLevel {
+		useVisualDescriptors = false
+	}
+	visualVectors := map[uint][]float32(nil)
+	if useVisualDescriptors {
+		featureIDs := append([]uint{embedded[0].id}, ids...)
+		var err error
+		visualVectors, err = bulkImageVisualVectors(featureIDs)
+		if err != nil {
+			return nil, consensus, fmt.Errorf("load visual features: %w", err)
+		}
+	}
 	vecMap := make(map[uint][]float32, len(ids))
 	validIDs := ids[:0]
 	for _, id := range ids {
@@ -289,6 +302,13 @@ func RecommendFromSeeds(seedIDs []uint, limit int) ([]Recommendation, *Consensus
 	for _, id := range validIDs {
 		vec := vecMap[id]
 		vecSim := candidateSeedSimilarity(centroid, vec, embedded, weights)
+		if useVisualDescriptors {
+			vecSim = blendSingleSeedVisualSimilarity(
+				vecSim,
+				visualVectors[embedded[0].id],
+				visualVectors[id],
+			)
+		}
 		c := candidate{
 			imageID:   id,
 			vec:       vec,
@@ -811,6 +831,44 @@ func bulkImageColors(ids []uint) map[uint][]string {
 		out[r.ID] = parseColorPalette(r.DominantColors)
 	}
 	return out
+}
+
+func bulkImageVisualVectors(ids []uint) (map[uint][]float32, error) {
+	out := make(map[uint][]float32)
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var rows []struct {
+		ImageID         uint
+		ContentFeatures string
+	}
+	if err := database.DB.Table("images").
+		Select("id AS image_id, image_content_features").
+		Where("id IN ?", ids).
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.ContentFeatures == "" {
+			continue
+		}
+		var features LowLevelFeatures
+		if err := json.Unmarshal([]byte(row.ContentFeatures), &features); err != nil {
+			return nil, fmt.Errorf("decode visual features for image %d: %w", row.ImageID, err)
+		}
+		if vector := normalizeVec(features.ToVector()); vector != nil {
+			out[row.ImageID] = vector
+		}
+	}
+	return out, nil
+}
+
+func blendSingleSeedVisualSimilarity(semanticSimilarity float64, seedVisual, candidateVisual []float32) float64 {
+	if len(seedVisual) == 0 || len(candidateVisual) == 0 {
+		return semanticSimilarity
+	}
+	const visualWeight = 0.4
+	return (1-visualWeight)*semanticSimilarity + visualWeight*cosineVec(seedVisual, candidateVisual)
 }
 
 func containsString(list []string, v string) bool {

@@ -193,12 +193,21 @@ func TestAuditAllGallerySourcesSkipsIneligibleAndContinuesAfterFailure(t *testin
 		}
 	}
 
-	batch, err := AuditAllGallerySources()
+	var progress []int
+	batch, err := AuditAllGallerySourcesWithProgress(func(completed, total int) {
+		if total != 4 {
+			t.Errorf("progress total = %d, want 4", total)
+		}
+		progress = append(progress, completed)
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(batch.Audits) != 1 || batch.Skipped != 2 || len(batch.Failures) != 1 {
 		t.Fatalf("batch result = %+v, want one audit, two skipped, and one failure", batch)
+	}
+	if batch.Total != 4 || len(progress) != batch.Total || progress[len(progress)-1] != batch.Total {
+		t.Fatalf("progress = %v, total = %d; want one completed update per gallery", progress, batch.Total)
 	}
 	if batch.Audits[0].GalleryID != galleries[0].ID || !batch.Audits[0].SourceRequeued {
 		t.Fatalf("valid gallery audit = %+v, want gallery queued after count mismatch", batch.Audits[0])

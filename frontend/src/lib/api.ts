@@ -4,6 +4,7 @@ import type {
   DownloadStatus,
   EmbedStatus,
   Gallery,
+  GalleryDownloadAuditStatus,
   GallerySearchResult,
   IdentifierResult,
   Image,
@@ -91,6 +92,9 @@ export const adminApi = {
   getFailedSources: () => request<{ data: import('@/types').Source[] }>('/admin/failed-sources'),
   retrySource: (id: number) => request<{ message: string }>(`/admin/failed-sources/${id}/retry`, { method: 'POST' }),
   retryAllSources: () => request<{ message: string; count: number }>(`/admin/failed-sources/retry-all`, { method: 'POST' }),
+  getGalleryDownloadAudit: () => request<GalleryDownloadAuditStatus>('/admin/gallery-download-audit'),
+  startGalleryDownloadAudit: () =>
+    request<GalleryDownloadAuditStatus>('/admin/gallery-download-audit', { method: 'POST' }),
   getEmbedStatus: () => request<EmbedStatus>('/admin/embed/status'),
   backfillEmbeddings: () => request<{ enqueued: number; retried: number }>('/admin/embed/backfill', { method: 'POST' }),
 };

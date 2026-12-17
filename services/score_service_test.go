@@ -184,6 +184,26 @@ func TestCandidateSeedSimilarityRequiresConsensus(t *testing.T) {
 	}
 }
 
+func TestBlendSingleSeedVisualSimilarityUsesDescriptorsWhenAvailable(t *testing.T) {
+	semanticSimilarity := 0.8
+	matchingVisual := unitVec(1, 0)
+	mismatchedVisual := unitVec(0, 1)
+
+	matching := blendSingleSeedVisualSimilarity(semanticSimilarity, matchingVisual, matchingVisual)
+	mismatched := blendSingleSeedVisualSimilarity(semanticSimilarity, matchingVisual, mismatchedVisual)
+	fallback := blendSingleSeedVisualSimilarity(semanticSimilarity, nil, mismatchedVisual)
+
+	if matching <= semanticSimilarity {
+		t.Fatalf("matching visual descriptors should boost the semantic score, got %f", matching)
+	}
+	if mismatched >= semanticSimilarity {
+		t.Fatalf("mismatched visual descriptors should lower the score, got %f", mismatched)
+	}
+	if fallback != semanticSimilarity {
+		t.Fatalf("missing visual descriptors should preserve semantic similarity, got %f", fallback)
+	}
+}
+
 func TestWeightedPaletteSimilarityFavorsCentralSeedColors(t *testing.T) {
 	seeds := []seedVector{{id: 1}, {id: 2}}
 	weights := []float64{0.8, 0.2}

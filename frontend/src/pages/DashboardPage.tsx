@@ -89,6 +89,13 @@ export function DashboardPage() {
     enabled: tab === 'admin',
   });
 
+  const { data: galleryAuditStatus, error: galleryAuditStatusError } = useQuery({
+    queryKey: ['admin', 'gallery-download-audit'],
+    queryFn: () => adminApi.getGalleryDownloadAudit(),
+    enabled: tab === 'admin',
+    refetchInterval: (query) => query.state.data?.running ? 1000 : false,
+  });
+
   const [missingPage, setMissingPage] = useState(1);
   const [missingQ, setMissingQ] = useState('');
   const [missingProvider, setMissingProvider] = useState('');
@@ -156,6 +163,11 @@ export function DashboardPage() {
   const retryAllSourcesMut = useMutation({
     mutationFn: () => adminApi.retryAllSources(),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin', 'failed-sources'] }),
+  });
+
+  const galleryAuditMut = useMutation({
+    mutationFn: () => adminApi.startGalleryDownloadAudit(),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin', 'gallery-download-audit'] }),
   });
 
   const crawlMut = useMutation({
@@ -929,6 +941,95 @@ export function DashboardPage() {
 
       {tab === 'admin' && (
         <div className="space-y-6">
+          <SectionCard
+            title="Gallery Download Audit"
+            action={
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  if (confirm('Check every HTTP(S)-backed gallery and queue crawls where saved photo counts differ from the source post?')) {
+                    galleryAuditMut.mutate();
+                  }
+                }}
+                disabled={galleryAuditMut.isPending || galleryAuditStatus?.running}
+              >
+                {galleryAuditStatus?.running || galleryAuditMut.isPending
+                  ? <><Loader2 size={13} className="animate-spin" /> Checking...</>
+                  : <><RefreshCw size={13} /> Check for incomplete downloads</>}
+              </Button>
+            }
+          >
+            <p className="text-sm text-zinc-400">
+              Compare saved photo counts with each gallery's source post. Galleries without an HTTP(S) source are skipped;
+              mismatches are queued for crawling.
+            </p>
+            {galleryAuditStatusError && (
+              <p role="alert" className="mt-3 text-xs text-red-400">
+                Could not load audit status: {galleryAuditStatusError instanceof Error ? galleryAuditStatusError.message : 'Unknown error'}
+              </p>
+            )}
+            {galleryAuditMut.isError && (
+              <p role="alert" className="mt-3 text-xs text-red-400">
+                Could not start audit: {galleryAuditMut.error instanceof Error ? galleryAuditMut.error.message : 'Unknown error'}
+              </p>
+            )}
+            {galleryAuditStatus?.started && (
+              <div aria-live="polite" className="mt-4 space-y-3">
+                {galleryAuditStatus.running && (
+                  <div>
+                    <div className="flex items-center justify-between text-xs text-zinc-400 mb-1.5">
+                      <span>Checking galleries</span>
+                      <span>{galleryAuditStatus.processed} / {galleryAuditStatus.total || '…'}</span>
+                    </div>
+                    <div
+                      role="progressbar"
+                      aria-label="Gallery audit progress"
+                      aria-valuemin={0}
+                      aria-valuemax={galleryAuditStatus.total || 1}
+                      aria-valuenow={galleryAuditStatus.processed}
+                      className="h-1.5 rounded-full bg-zinc-800 overflow-hidden"
+                    >
+                      <div
+                        className="h-full rounded-full bg-blue-500 transition-all"
+                        style={{
+                          width: `${galleryAuditStatus.total
+                            ? Math.min(100, (galleryAuditStatus.processed / galleryAuditStatus.total) * 100)
+                            : 0}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+                {galleryAuditStatus.error && (
+                  <p role="alert" className="text-xs text-red-400">Audit failed: {galleryAuditStatus.error}</p>
+                )}
+                {!galleryAuditStatus.running && !galleryAuditStatus.error && (
+                  <p className="text-xs text-zinc-300">Audit complete.</p>
+                )}
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-zinc-400">
+                  <span>{galleryAuditStatus.checked} checked</span>
+                  <span>{galleryAuditStatus.requeued} requeued</span>
+                  <span>{galleryAuditStatus.already_pending} already queued</span>
+                  <span>{galleryAuditStatus.matched} matched</span>
+                  <span>{galleryAuditStatus.skipped} skipped</span>
+                  <span>{galleryAuditStatus.failures.length} audit failures</span>
+                  <span>{galleryAuditStatus.queue_failures.length} queue failures</span>
+                </div>
+                {[...galleryAuditStatus.failures, ...galleryAuditStatus.queue_failures].length > 0 && (
+                  <div className="max-h-48 space-y-1 overflow-y-auto rounded border border-red-900/50 bg-red-950/20 p-2">
+                    {[...galleryAuditStatus.failures.map((failure) => ({ ...failure, stage: 'Audit' })),
+                      ...galleryAuditStatus.queue_failures.map((failure) => ({ ...failure, stage: 'Queue' }))].map((failure, index) => (
+                      <p key={`${failure.stage}-${failure.gallery_id}-${index}`} className="text-xs text-red-300">
+                        {failure.stage} failed for gallery {failure.gallery_id}: {failure.error}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </SectionCard>
+
           <SectionCard
             title={`Sources (${sourceItems.length})`}
             action={

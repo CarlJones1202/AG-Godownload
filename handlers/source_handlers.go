@@ -767,11 +767,7 @@ func CrawlSource(c *gin.Context) {
 		return
 	}
 
-	if services.IsVideoURL(src.Location) || services.IsVideoFile(src.Location) {
-		err = services.QueueVideoSource(src.ID)
-	} else {
-		err = services.QueueCrawlerSource(src.ID)
-	}
+	err = services.QueueSource(src)
 	if err != nil {
 		logger.Errorf("Failed to queue source %d from crawl endpoint: %v", src.ID, err)
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Failed to queue source"})

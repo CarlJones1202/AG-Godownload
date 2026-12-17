@@ -30,6 +30,7 @@ type GallerySourceAuditFailure struct {
 
 type GallerySourceAuditBatch struct {
 	Audits   []*GallerySourceAudit
+	Total    int
 	Skipped  int
 	Failures []GallerySourceAuditFailure
 }
@@ -119,6 +120,10 @@ func AuditGallerySource(galleryID uint) (*GallerySourceAudit, error) {
 // without an HTTP(S) source are skipped, and individual failures do not stop
 // the remaining audits.
 func AuditAllGallerySources() (*GallerySourceAuditBatch, error) {
+	return AuditAllGallerySourcesWithProgress(nil)
+}
+
+func AuditAllGallerySourcesWithProgress(onProgress func(completed, total int)) (*GallerySourceAuditBatch, error) {
 	var galleries []struct {
 		ID             uint
 		SourceID       *uint
@@ -132,11 +137,19 @@ func AuditAllGallerySources() (*GallerySourceAuditBatch, error) {
 		return nil, fmt.Errorf("list galleries for source audit: %w", err)
 	}
 
-	batch := &GallerySourceAuditBatch{}
+	batch := &GallerySourceAuditBatch{Total: len(galleries)}
+	completed := 0
+	reportProgress := func() {
+		completed++
+		if onProgress != nil {
+			onProgress(completed, batch.Total)
+		}
+	}
 	for _, gallery := range galleries {
 		parsedURL, err := url.Parse(gallery.SourceLocation)
 		if gallery.SourceID == nil || !isHTTPSourceURL(parsedURL, err) {
 			batch.Skipped++
+			reportProgress()
 			continue
 		}
 
@@ -146,9 +159,11 @@ func AuditAllGallerySources() (*GallerySourceAuditBatch, error) {
 				GalleryID: gallery.ID,
 				Err:       err,
 			})
+			reportProgress()
 			continue
 		}
 		batch.Audits = append(batch.Audits, audit)
+		reportProgress()
 	}
 	return batch, nil
 }

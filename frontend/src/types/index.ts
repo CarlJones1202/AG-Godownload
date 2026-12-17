@@ -258,6 +258,21 @@ export interface DownloadStatus {
   };
 }
 
+export interface GalleryDownloadAuditStatus {
+  running: boolean;
+  started: boolean;
+  total: number;
+  processed: number;
+  checked: number;
+  matched: number;
+  requeued: number;
+  already_pending: number;
+  skipped: number;
+  failures: { gallery_id: number; error: string }[];
+  queue_failures: { gallery_id: number; error: string }[];
+  error?: string;
+}
+
 export interface TagSuggestion {
   type: 'gallery' | 'video';
   id: number;

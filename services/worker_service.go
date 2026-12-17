@@ -133,6 +133,13 @@ func AddToVideoQueue(sourceID uint) {
 	}
 }
 
+func QueueSource(source models.Source) error {
+	if IsVideoURL(source.Location) || IsVideoFile(source.Location) {
+		return QueueVideoSource(source.ID)
+	}
+	return QueueCrawlerSource(source.ID)
+}
+
 func QueueVideoSource(sourceID uint) error {
 	var source models.Source
 	if err := database.DB.Select("id, priority").First(&source, sourceID).Error; err != nil {
